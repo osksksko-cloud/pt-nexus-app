@@ -39,6 +39,7 @@ th{color:var(--sub);font-weight:600;font-size:13px}
 .wq label{font-size:14px;cursor:pointer}
 .tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:10px;background:#eef1f7;color:var(--sub)}
 .tag.g{background:#dff5ea;color:var(--green)}.tag.y{background:#fff4d9;color:#9a6a00}.tag.r{background:#fdeeee;color:var(--red)}.tag.b{background:#e5ecff;color:var(--blue)}
+.dir{border-left:4px solid #ccc;border-radius:8px;padding:8px 10px;margin:6px 0;background:#fafbfe;font-size:14px}.dir.r{border-color:var(--red)}.dir.y{border-color:#e0a800}.dir.g{border-color:var(--green)}.dir b{font-size:15px}
 .btn{display:inline-block;border:0;border-radius:12px;padding:9px 14px;font-size:15px;font-weight:700;background:var(--soft);color:var(--blue);text-decoration:none;cursor:pointer;margin:3px 4px 3px 0;font-family:inherit}
 .units{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(200px,100%),1fr));gap:8px}
 .units div{border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:14px}
@@ -53,7 +54,9 @@ details.day{border-bottom:1px solid var(--line);padding:6px 0}details.day summar
 <main id="app"><div class="card">불러오는 중…</div></main>
 <script src="mission_data.js"></script>
 <script src="progress.js"></script>
+<script src="analysis.js"></script>
 <script src="notify.js"></script>
+<script src="sync.js"></script>
 <script>
 /* 부모님 확인 화면 — 아이가 공부한 진행 상황과 틀린 문제를 한곳에서 (읽기 전용 + '같이 봤어요' 표시만 저장)
    기록: localStorage 'hajun_math_mission_v1' (매일 학습·미션·연산 훈련이 함께 쓰는 저장소). 기록은 이 기기·이 브라우저에만 있어요. */
@@ -73,7 +76,7 @@ const pct = (a, b) => b ? Math.round(a / b * 100) : null;
 const uname = uid => unitById[uid] ? `${unitById[uid].g}-${unitById[uid].s} ${unitById[uid].title}` : '';
 const ansOf = q => esc(q.a.display) + (q.a.unit && !String(q.a.display).endsWith(q.a.unit) ? ' ' + esc(q.a.unit) : '');
 const CAUSE = {calc:'😵 계산 실수', read:'📖 문제 잘못 읽음', dontknow:'🤔 몰랐어요'};
-const MODE = {basic:'기본', app:'응용', repair:'오답 다시 도전', saturday:'토요일 복습'};
+const MODE = {basic:'기본', app:'응용', repair:'오답 다시 도전', saturday:'금요일 복습'};
 let tab = 'open';
 
 /* 처음 푼 시도(다시 도전·복습 제외) */
@@ -90,6 +93,38 @@ function weekStats(from, to){
 }
 function delta(now, was, lowerBetter){ if (now == null || was == null || now === was) return ''; const up = now > was, good = lowerBetter ? !up : up; return `<span class="${good ? 'up' : 'down'}">${up ? '▲' : '▼'} ${Math.abs(now - was)} (지난주 대비)</span>`; }
 
+/* 📊 이번 주 분석 (2026-11-29, analysis.js) — 월~일 한 주의 시간·문제 수·정답률·약한 유형·연산 실수와 다음 주 방향.
+   ◀ ▶ 로 지난 주를 볼 수 있고, "분석 글 복사"로 글을 복사해 메모나 대화창에 붙일 수 있다. */
+let wkOffset = 0;
+function wkShift(d){ wkOffset = Math.min(0, wkOffset + d); render(); }
+function wkReport(){ const base = new Date(); base.setDate(base.getDate() + wkOffset * 7); return ANALYSIS.weekReport(S, D, P, `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, '0')}-${String(base.getDate()).padStart(2, '0')}`); }
+async function copyReport(btn){ const txt = ANALYSIS.textReport(wkReport());
+  try { await navigator.clipboard.writeText(txt); btn.textContent = '✅ 복사했어요'; } catch (e) { const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); btn.textContent = '✅ 복사했어요'; } catch (e2) { btn.textContent = '복사가 안 되면 아래 글을 길게 눌러 복사하세요'; } document.body.removeChild(ta); }
+  document.getElementById('wkText').style.display = 'block'; document.getElementById('wkText').textContent = txt; setTimeout(() => { btn.textContent = '📋 분석 글 복사'; }, 2500); }
+function weekCard(){
+  if (!window.ANALYSIS) return '';
+  const r = wkReport(), c = r.cur, LV = {red: ['r', '바로 손보기'], yellow: ['y', '지켜보기'], green: ['g', '잘하고 있어요']};
+  const acc = v => v == null ? '–' : v + '%';
+  const row = x => `<tr${x.active ? '' : ' style="opacity:.45"'}><td>${x.date.slice(5)} ${x.dow}</td><td>${x.active ? x.minutes + '분' : '–'}</td><td>${x.n.drill ? `${x.n.drill - x.drillWrong}/${x.n.drill}` : '–'}</td><td>${x.n.review ? `${x.reviewFirstOk}/${x.n.review}` : '–'}</td><td>${x.n.basic ? `${x.basicOk}/${x.n.basic}` : '–'}</td><td>${x.n.app ? `${x.appOk}/${x.n.app}` : '–'}</td><td>${x.tests.map(t => `${t.ok}/${t.n}`).join(' ') || (x.n.friday ? `복습 ${x.fridayOk}/${x.n.friday}` : '–')}</td><td>${x.courseDone ? '✅' : x.active ? '부분' : ''}</td></tr>`;
+  const dirs = r.directions.map(d => `<div class="dir ${LV[d.level][0]}"><b><span class="tag ${LV[d.level][0]}">${LV[d.level][1]}</span> ${esc(d.title)}</b>${d.why ? `<div class="muted" style="white-space:pre-line;margin-top:4px">${esc(d.why)}</div>` : ''}${d.action ? `<div style="margin-top:4px">👉 ${esc(d.action)}</div>` : ''}</div>`).join('');
+  return `<div class="card"><h2 style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">📈 이번 주 분석 <span class="muted" style="font-weight:400;font-size:14px">${r.week.from.slice(5)} ~ ${r.week.to.slice(5)}</span>
+      <span class="noprint" style="margin-left:auto"><button class="btn" onclick="wkShift(-1)">◀ 지난주</button><button class="btn" onclick="wkShift(1)" ${wkOffset ? '' : 'disabled style="opacity:.4"'}>이번 주 ▶</button></span></h2>
+    <div class="kpis">
+      <div class="kpi"><span>공부한 날 · 코스 완주</span><b>${c.activeDays}일 · ${c.courseDays}일</b><span>평일 코스(연산·복습·미션) 모두 끝낸 날</span></div>
+      <div class="kpi"><span>푸는 시간</span><b>${c.minutes}분</b><span>하루 평균 ${c.avgMinutes}분 · 가장 긴 날 ${c.maxMinutes}분</span></div>
+      <div class="kpi"><span>푼 문제</span><b>${c.problems}개</b><span>하루 평균 ${c.avgProblems}개 (계획 약 ${r.plan.drill + r.plan.review + r.plan.basic + r.plan.app}개)</span></div>
+      <div class="kpi"><span>정답률 기본 · 응용</span><b>${acc(c.acc.basic)} · ${acc(c.acc.app)}</b><span>연산 ${acc(c.acc.drill)} · 복습 ${acc(c.acc.review)} · 힌트 ${c.acc.hintRate || 0}%</span></div>
+    </div>
+    <h3 style="margin:14px 0 6px">🧭 다음 주 방향</h3>${dirs || '<p class="muted">기록이 없어요.</p>'}
+    <details style="margin-top:10px"><summary style="cursor:pointer;color:var(--blue)">📅 하루하루 · 틀린 유형 · 연산 실수 자세히</summary>
+      <table style="margin-top:8px"><tr><th>날짜</th><th>시간</th><th>연산</th><th>복습</th><th>기본</th><th>응용</th><th>테스트/금요복습</th><th>코스</th></tr>${c.perDay.map(row).join('')}</table>
+      ${c.weak.length ? `<h4 style="margin:12px 0 4px">틀린 유형 (많이 틀린 순)</h4><ul style="margin:0;padding-left:18px">${c.weak.slice(0, 8).map(o => `<li>${esc(o.unit)} — <b>${esc(o.skill)}</b>: ${o.wrong}/${o.n} 틀림${o.hint ? ` · 힌트 ${o.hint}` : ''}</li>`).join('')}</ul>` : ''}
+      ${c.skills.length ? `<h4 style="margin:12px 0 4px">연산</h4><ul style="margin:0;padding-left:18px">${c.skills.map(s => `<li>${esc(s.name)}: ${s.rounds}판 ${s.n}문제 · 실수 ${s.wrong}(${s.wrongRate}%) · 문제당 ${s.secPer}초${Object.keys(s.why).length ? ' · ' + Object.entries(s.why).map(([k, v]) => `${esc(k)} ${v}`).join(', ') : ''}</li>`).join('')}</ul>` : ''}
+      <p class="muted" style="margin:10px 0 0">시간은 문제를 푼 시간만 잰 것이에요(개념 수업 읽는 시간은 빠져 있어요). 복습 상자: ${r.boxes.map((n, i) => `${i === 0 ? '새로/틀림' : i + '단계'} ${n}`).join(' · ')}.</p>
+    </details>
+    <div class="noprint" style="margin-top:10px"><button class="btn" onclick="copyReport(this)">📋 분석 글 복사</button><span class="muted" style="font-size:13px">복사한 글을 그대로 붙이면 아빠가 쓰는 AI에게 바로 분석을 맡길 수 있어요.</span></div>
+    <pre id="wkText" style="display:none;white-space:pre-wrap;font-size:12px;background:#f6f8fc;border-radius:10px;padding:10px;margin-top:8px;max-height:260px;overflow:auto"></pre></div>`;
+}
 function summaryCard(){
   const w = weekStats(daysAgo(6), today()), p = weekStats(daysAgo(13), daysAgo(7));
   return `<div class="card"><h2>📊 최근 7일 한눈에</h2><div class="kpis">
@@ -145,8 +180,8 @@ function daysCard(){
 
 /* 틀린 문제: 아이 답·정답·풀이·이유·고쳤는지 */
 function wrongState(w){
-  if (w.repair === 'success' && w.sat === 'done') return ['done', '<span class="tag g">🎓 졸업 (새 숫자 문제 + 토요일 원래 문제 모두 맞힘)</span>'];
-  if (w.repair === 'success') return ['fixed', '<span class="tag g">✅ 새 숫자 문제로 고침</span> <span class="tag y">토요일 원래 문제 확인 남음</span>'];
+  if (w.repair === 'success' && w.sat === 'done') return ['done', '<span class="tag g">🎓 졸업 (새 숫자 문제 + 금요일 원래 문제 모두 맞힘)</span>'];
+  if (w.repair === 'success') return ['fixed', '<span class="tag g">✅ 새 숫자 문제로 고침</span> <span class="tag y">금요일 원래 문제 확인 남음</span>'];
   if (w.repair === 'pending') return ['open', '<span class="tag r">🔁 다시 도전했지만 아직 헷갈림</span>'];
   return ['open', '<span class="tag y">아직 다시 안 풀어 봄</span>'];
 }
@@ -170,8 +205,8 @@ function wrongCard(){
       <label class="noprint"><input type="checkbox" ${w.parentSeen ? 'checked' : ''} onchange="markSeen('${esc(w.qid)}', this.checked)"> 👪 아이와 같이 봤어요</label></div>`; }).join('');
   const T = (k, l) => `<button class="${tab === k ? 'sel' : ''}" onclick="tab='${k}';render()">${l}</button>`;
   return `<div class="card" id="wrong"><h2>❌ 틀린 문제 (${list.length})</h2>
-    <p class="muted" style="margin-top:0">처음 틀린 날 → 같은 유형 <b>새 숫자 문제</b>로 다시 도전 → 토요일에 <b>원래 문제</b>를 해설 없이 다시 맞히면 졸업이에요. 아이와 함께 보고 ‘같이 봤어요’를 눌러 두세요.</p>
-    <div class="tabs noprint">${T('open', `아직 못 고침 ${cnt.open}`)}${T('fixed', `고침·토요일 확인 남음 ${cnt.fixed}`)}${T('done', `졸업 ${cnt.done}`)}${T('unseen', `같이 안 본 것 ${list.filter(w => !w.parentSeen).length}`)}${T('all', '전체')}
+    <p class="muted" style="margin-top:0">처음 틀린 날 → 같은 유형 <b>새 숫자 문제</b>로 다시 도전 → 금요일에 <b>원래 문제</b>를 해설 없이 다시 맞히면 졸업이에요. 아이와 함께 보고 ‘같이 봤어요’를 눌러 두세요.</p>
+    <div class="tabs noprint">${T('open', `아직 못 고침 ${cnt.open}`)}${T('fixed', `고침·금요일 확인 남음 ${cnt.fixed}`)}${T('done', `졸업 ${cnt.done}`)}${T('unseen', `같이 안 본 것 ${list.filter(w => !w.parentSeen).length}`)}${T('all', '전체')}
       <button onclick="window.print()">🖨️ 인쇄</button></div>
     <div class="print-only"><h3>하준이 틀린 문제 (${md(today())} 출력)</h3></div>
     ${items || '<p class="muted">이 목록에는 문제가 없어요.</p>'}</div>`;
@@ -195,10 +230,23 @@ function arithCard(){
 function render(){
   const c = P.course(S, D);
   const courseHTML = `<div class="card"><h2>🗺️ 오늘의 학습 코스 ${c.done}/${c.total}</h2><p style="margin:0">${c.steps.map(x => `${x.done ? '✅' : '⬜'} ${x.no}. ${x.icon} ${esc(x.name)}`).join(' &nbsp; ')}</p>${P.reportHTML(S, D, '오늘 아이에게 보여 준 피드백') || '<p class="muted">오늘은 아직 공부 기록이 없어요.</p>'}</div>`;
-  document.getElementById('app').innerHTML = courseHTML + summaryCard() + testsCard() + wrongCard() + daysCard() + unitsCard() + arithCard() +
-    `<div class="card noprint"><h3>설정</h3><a class="btn" href="daily.html#parent">🏃 매일 학습: 학년·단원·문제 수·주간 보상</a><a class="btn" href="drill.html">⚡ 연산 훈련</a><a class="btn" href="mission.html#parent">📚 미션 단원 열기 · 기록 내보내기/가져오기</a></div>` + notifyCard();
+  document.getElementById('app').innerHTML = courseHTML + weekCard() + summaryCard() + testsCard() + wrongCard() + daysCard() + unitsCard() + arithCard() +
+    (() => { const T = P.weekendTickets(S, D); const r = t => `${t.won ? '✅' : '⬜'} ${t.name} (${t.rule}: ${t.have}/${t.need}${t.unit})`; return `<div class="card"><h3>🎮 주말 게임 보너스 (이번 주)</h3><p>${r(T.sat)}<br>${r(T.sun)}</p><p class="muted">아빠와 약속: 토·일 30분씩. 조건은 시작 화면 카드와 같아요.</p></div>`; })() +
+    `<div class="card noprint"><h3>설정</h3><a class="btn" href="daily.html#parent">🏃 매일 학습: 학년·단원·문제 수·주간 보상</a><a class="btn" href="drill.html">⚡ 연산 훈련</a><a class="btn" href="mission.html#parent">📚 미션 단원 열기 · 기록 내보내기/가져오기</a></div>` + syncCard() + notifyCard();
 }
 // 📱 부모님 휴대폰 알림 상태 (notify.js)
+/* ☁️ 기록 동기화 상태 (sync.js) — 연결·지금 보내기·내려받은 방향 보기 */
+function syncCard(){
+  if (!window.SYNC) return '';
+  const on = SYNC.on(), last = SYNC.status.last(), note = SYNC.note(), v = SYNC.version();
+  const when = t => t ? new Date(t).toLocaleString('ko-KR', {month:'numeric', day:'numeric', hour:'numeric', minute:'2-digit'}) : '아직 없음';
+  return `<div class="card noprint"><h3>☁️ 기록 동기화 ${on ? '<span style="color:#1f9d63">켜짐</span>' : '<span class="muted">꺼짐</span>'}</h3>
+    <p class="muted" style="margin:0 0 8px">${on ? `이 기기(${esc(SYNC.device())})의 기록이 공부할 때마다 온라인 저장소로 올라가요. 아빠 컴퓨터에서 AI가 분석하고, 정한 방향이 이 화면과 시작 화면을 열 때 내려와요.<br>마지막 올림: <b>${when(last)}</b> · 적용된 방향 버전: <b>${v}</b>${note ? `<br>💌 마지막 메시지(${esc(note.date)}): ${esc(note.text)}` : ''}` : '아빠에게 받은 동기화 링크(?sync=코드)를 이 기기에서 한 번 열거나, 아래에 기기 코드를 넣으면 켜져요.'}</p>
+    ${on ? `<button class="btn" onclick="this.textContent='보내는 중…';SYNC.push().then(ok=>{alert(ok?'올렸어요!':'올리지 못했어요. 인터넷 연결을 확인해 주세요.');render()})">☁️ 지금 보내기</button>
+      <button class="btn" onclick="if(confirm('이 기기의 동기화를 끌까요? (기록은 이 기기에 그대로 남아요)')){SYNC.disconnect();render()}">동기화 끄기</button>`
+      : `<div style="display:flex;gap:8px;flex-wrap:wrap"><input id="sdev" placeholder="기기 코드 (예: hajun-…)" autocomplete="off" autocapitalize="off" style="flex:1;min-width:220px;font-size:16px;padding:10px;border:2px solid #dfe5f0;border-radius:12px">
+        <button class="btn" onclick="SYNC.connect(document.getElementById('sdev').value).then(ok=>{alert(ok?'연결했어요! 지금 기록을 올렸어요.':'코드가 맞는지, 인터넷이 연결됐는지 확인해 주세요.');render()})">연결</button></div>`}</div>`;
+}
 function notifyCard(){
   const on = window.NOTIFY && NOTIFY.on();
   return `<div class="card noprint"><h3>📱 휴대폰 알림 ${on ? '<span style="color:#1f9d63">켜짐</span>' : '<span class="muted">꺼짐</span>'}</h3>

@@ -71,9 +71,12 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
 <div id="tbar" class="tbar" style="display:none"><div class="clock" id="tclock">0:00</div><div class="tp"><div class="track"><i id="tfill"></i></div><div class="lab" id="tlab"></div></div></div>
 <main id="app"><div class="card">문제를 불러오는 중…</div></main>
 <script src="mission_data.js"></script>
+<script src="concept_data.js"></script>
 <script src="progress.js"></script>
+<script src="concept.js"></script>
 <script src="reward.js"></script>
 <script src="notify.js"></script>
+<script src="sync.js"></script>
 <script>
 /* ---------------------------------------------------------------
    하준이 수학 탐험 · 오늘의 미션 (설계: 수학/학습설계 정책 v0.3)
@@ -96,12 +99,15 @@ function blank(){ return {grade:4, unitId:null, xpAwards:{}, seen:{}, attempts:[
 let S = load();
 function load(){ try{ const s = JSON.parse(localStorage.getItem(STORE)); return s && typeof s === 'object' ? Object.assign(blank(), s, {xpAwards: s.xpAwards || {}}) : blank(); } /* 다른 화면(연산·레이스) 기록이 있으면 지우지 않고 이어 씀 */catch(e){ return blank(); } }
 function save(){ try{ localStorage.setItem(STORE, JSON.stringify(S)); }catch(e){ alert('기록 저장에 실패했어요. 브라우저 저장 공간을 확인해 주세요.'); } }
+// 다른 창(탭)에서 기록을 저장하면 이 창도 최신 기록으로 다시 연다 (오래된 기록으로 덮어쓰지 않도록) · 2026-11-28 교차검증
+window.addEventListener('storage', e => { if (e.key === STORE) location.reload(); });
+
 
 /* ---------- 날짜 ---------- */
 function today(){ const d = new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 function dateObj(s){ const [y,m,d] = s.split('-').map(Number); return new Date(y, m-1, d); }
 function fmtDate(s){ const d = dateObj(s); return (d.getMonth()+1)+'/'+d.getDate()+'('+'일월화수목금토'[d.getDay()]+')'; }
-function isSaturday(){ return new Date().getDay() === 6; }
+function isSaturday(){ return new Date().getDay() === 5; }   // 주간 복습 날 = 금요일 (2026-11-28, 주말은 쉬는 날)
 function lastNDays(n){ const out=[]; const d=new Date(); for(let i=n-1;i>=0;i--){ const x=new Date(d); x.setDate(d.getDate()-i); out.push(x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')); } return out; }
 
 /* ---------- 경험치·레벨 ---------- */
@@ -229,6 +235,7 @@ function render(){
   else if (page === 'review') app.innerHTML = reviewView();
   else if (page === 'test') app.innerHTML = testView();
   else if (page === 'parent') app.innerHTML = parentView();
+  else if (page === 'note') app.innerHTML = noteView();
   drawTimer();
   const inp = $('ans'); if (inp) { inp.focus(); inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); (cur.fb ? $('nextBtn') : $('checkBtn'))?.click(); } }); }
   if (S._levelUp) { const n = S._levelUp; delete S._levelUp; save(); setTimeout(()=>alert(`🎉 레벨 업! 이제 수학 탐험 레벨 ${n}이에요!`), 200); }
@@ -254,14 +261,14 @@ function home(){
       <p class="muted">${done.status==='success'?'틀렸던 유형도 새 숫자 문제로 스스로 해결했어요.':'오늘 배운 과정은 끝났어요. 혼자 풀기 확인은 다음 미션에서 이어서 해요.'}</p>
       <p class="muted">단원: ${esc(unitById[done.unitId]?.title||'')}${(done.missions||1) > 1 ? ` · 오늘 미션 ${done.missions}번 완료` : ''}</p>${PROGRESS.nextLessonHTML(S, D)}</div>`;
   } else if (A) {
-    todayCard = `<div class="card"><h2>오늘의 미션 진행 중</h2><p class="muted">${esc(unitById[A.unitId].title)} · 지금 단계: <b>${STEP_NAMES[A.step]}</b></p>${stepChips(A)}<button class="btn" onclick="go('mission')">이어서 하기 →</button></div>`;
+    todayCard = `<div class="card"><h2>오늘의 미션 진행 중</h2><p class="muted">${esc(unitById[A.unitId].title)} · 지금 단계: <b>${STEP_NAMES[A.step]}</b></p>${stepChips(A)}<button class="btn" onclick="go('mission')">이어서 하기 →</button>${window.CONCEPT && CONCEPT.lesson(A.unitId) ? ` <button class="btn ghost" onclick="openNote('${A.unitId}')">📖 개념 노트</button>` : ''}</div>`;
   } else {
     const u = S.unitId ? unitById[S.unitId] : null;
-    todayCard = `<div class="card"><h2>${PROGRESS.lessonNo(S) > 1 ? PROGRESS.lessonNo(S) + '번째 수업 미션' : '오늘의 미션'}</h2><p class="muted">약 ${PROGRESS.missionCounts(S).min}분 · 기본 ${PROGRESS.missionCounts(S).basic}문제 · 응용 ${PROGRESS.missionCounts(S).app}문제 · 연산 → 개념 → 기본 → 응용 → 오답 확인 → 돌아보기</p>
-      ${u ? `<p>공부할 단원: <b>${u.g}-${u.s} ${esc(u.title)}</b></p><button class="btn" onclick="startMission()">미션 시작하기 →</button>` : `<p>아래에서 공부할 단원을 먼저 골라 주세요.</p>`}</div>`;
+    todayCard = `<div class="card"><h2>${PROGRESS.lessonNo(S) > 1 ? PROGRESS.lessonNo(S) + '번째 수업 미션' : '오늘의 미션'}</h2><p class="muted">기본 ${PROGRESS.missionCounts(S).basic}문제 · 응용 ${PROGRESS.missionCounts(S).app}문제 · 연산 → 개념 → 기본 → 응용 → 오답 확인 → 돌아보기</p>
+      ${u ? `<p>공부할 단원: <b>${u.g}-${u.s} ${esc(u.title)}</b></p><button class="btn" onclick="startMission()">미션 시작하기 →</button>${window.CONCEPT && CONCEPT.lesson(u.id) ? ` <button class="btn ghost" onclick="openNote('${u.id}')">📖 개념 노트</button>` : ''}` : `<p>아래에서 공부할 단원을 먼저 골라 주세요.</p>`}</div>`;
   }
-  const sat = openWrong.length ? `<div class="card"><h2>${isSaturday()?'🗓️ 오늘은 토요일 복습 날!':'🗓️ 토요일 복습 목록'}</h2>
-     <p class="muted">처음에 틀렸던 문제 ${openWrong.length}개가 모여 있어요. 토요일에 해설 없이 다시 풀어 보고, 기억하는지 확인해요.</p>
+  const sat = openWrong.length ? `<div class="card"><h2>${isSaturday()?'🗓️ 오늘은 금요일 복습 날!':'🗓️ 금요일 복습 목록'}</h2>
+     <p class="muted">처음에 틀렸던 문제 ${openWrong.length}개가 모여 있어요. 금요일에 해설 없이 다시 풀어 보고, 기억하는지 확인해요.</p>
      ${isSaturday()?`<button class="btn green" onclick="startReview()">복습 시작하기 →</button>`:`<button class="btn ghost small" onclick="startReview()">미리 해 보기</button>`}</div>` : '';
   const due = PROGRESS.testDue(S, D), dueU = due && unitById[due];
   const tdone = PROGRESS.testToday(S);
@@ -282,6 +289,12 @@ function startMission(){ if (!S.active || S.active.date !== today()) { if (PROGR
   const m = PROGRESS.missionsToday(S); S.active = newMission(S.unitId); S.days[today()] = Object.assign(S.days[today()] || {}, {status:'in_progress', unitId:S.unitId, missions:m}); save(); } go('mission'); }
 function stepChips(A){ const i = STEP_ORDER.indexOf(A.step); return `<div class="steps">${STEP_ORDER.slice(0,6).map((s,k)=>`<span class="${k<i?'ok':(k===i?'on':'')}">${k<i?'✓ ':''}${STEP_NAMES[s]}</span>`).join('')}</div>`; }
 
+/* ---- 📖 개념 노트: 언제든 다시 보기 (2026-11-28) ---- */
+let noteSt = null;
+function openNote(uid){ const ls = window.CONCEPT && CONCEPT.lesson(uid); if (!ls) { alert('이 단원의 개념 수업은 아직 준비 중이에요.'); return; } noteSt = {unit: uid, st: CONCEPT.newState()}; CONCEPT.bind(ls, noteSt.st, 'note'); go('note'); }
+function noteView(){ if (!noteSt) { page = 'home'; return home(); } const ls = CONCEPT.lesson(noteSt.unit), u = unitById[noteSt.unit]; CONCEPT.bind(ls, noteSt.st, 'note');
+  return `<div class="card"><h2>📖 개념 노트 · ${u.g}-${u.s} ${esc(u.title)}</h2><p class="muted">미션 전에 미리 읽거나, 헷갈릴 때 다시 봐요. 읽기만 해도 돼요.</p></div>` + CONCEPT.html(ls, noteSt.st, 'note', ''); }
+
 /* ---- 미션 진행 ---- */
 function currentList(A){ if (A.step==='arith') return A.arith; if (A.step==='basic') return A.basic.map(id=>byId[id]); if (A.step==='app') return A.app.map(id=>byId[id]); return []; }
 function missionView(){
@@ -293,6 +306,10 @@ function missionView(){
     // 예제: 오늘 풀 문제가 아닌 기본 문제 1개를 풀이와 함께 보여 줌 (처음 배우는 단원도 혼자 시작할 수 있게)
     const ex = (byUnit[A.unitId] || []).find(q => q.d === 1 && !A.basic.includes(q.id) && !A.app.includes(q.id) && q.steps && q.steps.length);
     const exHTML = ex ? `<div class="fb ok" style="margin-top:12px"><b>📖 예제</b> ${esc(ex.stem)}${ex.img ? `<img src="${esc(ex.img.src)}" alt="${esc(ex.img.alt)}">` : ''}<ol style="margin:8px 0 4px">${ex.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol><div>답: <b>${esc(ex.a.display)}${ex.a.unit ? ' ' + esc(ex.a.unit) : ''}</b></div></div>` : '';
+    const ls = window.CONCEPT && CONCEPT.lesson(A.unitId);
+    const seenBefore = S.attempts.some(a => a.u === A.unitId && a.date < today() && (a.mode === 'basic' || a.mode === 'app'));   // 둘째 날부터는 요약
+    if (ls && seenBefore && !A.cpFull) return head + (ar ? `<div class="card" style="padding-top:0">${ar}</div>` : '') + CONCEPT.summary(ls, u);
+    if (ls) { A.cp = A.cp || CONCEPT.newState(); CONCEPT.bind(ls, A.cp, 'mission'); return head + (ar ? `<div class="card" style="padding-top:0">${ar}</div>` : '') + CONCEPT.html(ls, A.cp, 'mission', exHTML); }   // 📖 개념 수업 (2026-11-28)
     return head + `<div class="card">${ar}<h3>💡 오늘의 핵심 개념</h3><p class="q">${esc(u.concept)}</p>
       ${u.mis?`<div class="fb info">⚠️ 자주 하는 실수: ${esc(u.mis)}</div>`:''}${exHTML}${u.ask?`<p class="muted" style="margin-top:12px">생각해 보기: ${esc(u.ask)}</p>`:''}
       <button class="btn" onclick="finishStep('concept')">이해했어요! 문제 풀러 가기 →</button></div>`; }
@@ -361,7 +378,7 @@ function gradedCard(c){
       ${!g.ok && q.steps && q.steps.length ? `<div style="margin-top:8px"><b>📖 해설</b><ol>${q.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol></div>` : ''}</div>`; }).join('');
   const wrongNote = c.kind === 'step' && c.hold.step !== 'arith' && ok < n ? '<p class="muted">괜찮아요! 틀린 유형은 조금 뒤 <b>오답 확인</b>에서 숫자를 바꾼 새 문제로 다시 도전해요.</p>' : '';
   const btn = c.kind === 'test' ? `<button class="btn" id="nextBtn" onclick="endTest()">테스트 마치기 →</button>` : c.kind === 'review' ? `<button class="btn" id="nextBtn" onclick="endReview()">홈으로</button>` : `<button class="btn" id="nextBtn" onclick="finishStep('${c.hold.step}')">다음 단계 →</button>`;
-  const testTop = c.kind === 'test' ? testResultHTML(c.hold.result) + (ok < n ? '<p class="muted">틀린 문제는 해설을 읽어 보세요. 같은 유형을 숫자만 바꿔 복습과 토요일 복습에서 다시 만나요.</p>' : '') : '';
+  const testTop = c.kind === 'test' ? testResultHTML(c.hold.result) + (ok < n ? '<p class="muted">틀린 문제는 해설을 읽어 보세요. 같은 유형을 숫자만 바꿔 복습과 금요일 복습에서 다시 만나요.</p>' : '') : '';
   return `<div class="card"><h3>📝 채점 결과: ${ok} / ${n} ${ok === n ? '🎉' : ''}</h3>${testTop}${c.sh.fbk && c.kind !== 'test' ? PROGRESS.feedbackHTML(c.sh.fbk) : ''}${wrongNote}${rows}<div style="margin-top:12px">${btn}</div></div>`;
 }
 function finishStep(step){
@@ -448,22 +465,22 @@ function completeMission(){
     firstOk: (m ? prev.firstOk || 0 : 0) + first, total: (m ? prev.total || 0 : 0) + total, repairs:A.repairs.map(r=>({fam:r.fam,status:r.status})), feel:A.reflect.feel,
     note: m && prev.note ? prev.note + ' / ' + A.reflect.text : A.reflect.text});
   S.active = null; save(); go('home');
-  if (window.RW) RW.celebrate(S, D, 'mission', {first, total, reflect: !!A.reflect.text.trim(), xp: rx, perfect: total && first === total}, save);   // 🎉 칭찬과 보상
+  if (window.RW && A.date === today()) RW.celebrate(S, D, 'mission', {first, total, reflect: !!A.reflect.text.trim(), xp: rx, perfect: total && first === total}, save);   // 🎉 칭찬과 보상
 }
 
-/* ---- 토요일 복습: 처음 틀린 원래 문제를 해설 없이 ---- */
-function startReview(){ const items = S.wrong.filter(w => w.sat !== 'done').map(w => w.qid).slice(0, 10); /* 한 번에 최대 10문제 (오래된 것부터), 나머지는 다음 토요일 */ if (!items.length) return; S.review = {date:today(), items, idx:0, results:{}}; save(); go('review'); }
+/* ---- 금요일 복습: 처음 틀린 원래 문제를 해설 없이 ---- */
+function startReview(){ const items = S.wrong.filter(w => w.sat !== 'done' && (w.date || '') < today()).map(w => w.qid).slice(0, 10); /* 한 번에 최대 10문제 (오래된 것부터), 나머지는 다음 금요일 */ if (!items.length) return; S.review = {date:today(), items, idx:0, results:{}}; save(); go('review'); }
 function reviewView(){
   const R = S.review; if (!R) { page='home'; return home(); }
   if (R.idx >= R.items.length) {
     const ok = Object.values(R.results).filter(Boolean).length;
-    return `<div class="card center pop"><div class="big">🗓️</div><h2>토요일 복습 끝!</h2><p>${R.items.length}문제 중 <b>${ok}문제</b>를 해설 없이 다시 맞혔어요.</p>
+    return `<div class="card center pop"><div class="big">🗓️</div><h2>금요일 복습 끝!</h2><p>${R.items.length}문제 중 <b>${ok}문제</b>를 해설 없이 다시 맞혔어요.</p>
       <p class="muted">다시 틀린 문제는 목록에 남겨 두고, 다음 복습 때 또 확인해요.</p><button class="btn" onclick="endReview()">홈으로</button></div>`;
   }
   const c = sheetCtx();
-  return `<div class="card"><h2>🗓️ 토요일 복습 · ${R.items.length}문제</h2><p class="muted">처음에 틀렸던 문제예요. 해설 없이 다시 풀어 보고, 다 풀면 📝 제출해요.</p></div>` + (c.sh.graded ? gradedCard(c) : sheetCard(c));
+  return `<div class="card"><h2>🗓️ 금요일 복습 · ${R.items.length}문제</h2><p class="muted">처음에 틀렸던 문제예요. 해설 없이 다시 풀어 보고, 다 풀면 📝 제출해요.</p></div>` + (c.sh.graded ? gradedCard(c) : sheetCard(c));
 }
-function endReview(){ const g = S.review && S.review.sh && S.review.sh.graded; if (g) award('saturday_review'); S.review = null; save(); go('home');
+function endReview(){ const g = S.review && S.review.sh && S.review.sh.graded; if (g) { award('saturday_review'); (S.satDone ||= {})[today()] = true; }   // 완료 표식은 XP 한도와 따로 S.review = null; save(); go('home');
   if (g && window.RW) RW.celebrate(S, D, 'review', {first: g.filter(x => x && x.ok).length, total: g.length}, save); }   // 🎉
 
 /* ---- 🏁 단원 마무리 테스트: 🌳 능숙이 된 단원을 기본 5 · 응용 5 · 심화 5, 힌트·해설 없이 (2026-11-25) ---- */
@@ -504,10 +521,10 @@ function endTest(){ const g = S.utest && S.utest.sh && S.utest.sh.graded; if (g)
 function parentView(){
   const rows = [...S.wrong].reverse().map(w => { const q = byId[w.qid]; if (!q) return '';
     const rep = {success:'<span class="tag g">혼자 풀기 확인</span>', pending:'<span class="tag y">다음에 확인</span>', todo:'<span class="tag">확인 전</span>'}[w.repair] || '';
-    const sat = w.sat === 'done' ? '<span class="tag g">토요일 기억 확인</span>' : '<span class="tag r">토요일 복습 대기</span>';
+    const sat = w.sat === 'done' ? '<span class="tag g">금요일 기억 확인</span>' : '<span class="tag r">금요일 복습 대기</span>';
     return `<tr><td>${fmtDate(w.date)}</td><td>${esc(unitById[w.u]?.title||'')}<br><span class="muted">${esc(q.skill)}</span></td><td>${esc(q.stem)}</td><td>${rep}<br>${sat}</td></tr>`; }).join('');
   const days = Object.entries(S.days).sort().reverse().slice(0,14).map(([d,x]) => `<tr><td>${fmtDate(d)}</td><td>${esc(unitById[x.unitId]?.title||'')}</td><td>${{success:'⭐ 성공',learning_done_check_pending:'📘 공부 완료·확인 대기',in_progress:'⏳ 진행 중',daily_done:'🏃 매일 학습',paused:'⏸ 멈춤'}[x.status]||x.status}</td><td>${x.total?`첫 시도 정답 ${x.firstOk}/${x.total}`:''}${x.note?`<br><span class="muted">“${esc(x.note)}”</span>`:''}</td></tr>`).join('');
-  return `<div class="card"><a class="btn" href="parent.html">👪 진행 상황·틀린 문제 한눈에 보기 →</a></div><div class="card"><h2>부모님 확인</h2><p class="muted">레벨은 꾸준히 공부한 활동의 누적이에요. 실력 등급이나 학년 수준이 아니에요. 개념을 익혔는지는 아래 ‘혼자 풀기 확인’과 ‘토요일 기억 확인’으로 보세요. 문제은행 v${esc(D.bank_version)} · 문항은 교사 검토 전 초안이에요.</p></div>
+  return `<div class="card"><a class="btn" href="parent.html">👪 진행 상황·틀린 문제 한눈에 보기 →</a></div><div class="card"><h2>부모님 확인</h2><p class="muted">레벨은 꾸준히 공부한 활동의 누적이에요. 실력 등급이나 학년 수준이 아니에요. 개념을 익혔는지는 아래 ‘혼자 풀기 확인’과 ‘금요일 기억 확인’으로 보세요. 문제은행 v${esc(D.bank_version)} · 문항은 교사 검토 전 초안이에요.</p></div>
   ${drillSummary()}
   <div class="card"><h3>최근 미션</h3>${days?`<table><tr><th>날짜</th><th>단원</th><th>결과</th><th>메모</th></tr>${days}</table>`:'<p class="muted">아직 기록이 없어요.</p>'}</div>
   <div class="card"><h3>오답 목록 (${S.wrong.length})</h3>${rows?`<table><tr><th>날짜</th><th>단원</th><th>문제</th><th>상태</th></tr>${rows}</table>`:'<p class="muted">아직 틀린 문제가 없어요.</p>'}</div>
@@ -540,13 +557,14 @@ if (!D) document.getElementById('app').innerHTML = '<div class="card">mission_da
 else { S.settings = Object.assign({openAll:false, opened:{}}, S.settings||{}); S.grade = PROGRESS.dailyGrade(S); if (!(S.active && S.active.date === today()) || !S.unitId) S.unitId = PROGRESS.dailyUnit(S, D);   // 오늘의 단원은 한 곳(매일 학습과 같음)에서 정함
   if (S.active && S.active.date !== today()) { const old = S.active; if (S.days[old.date]?.status === 'in_progress') S.days[old.date].status = 'paused'; S.active = null; save(); }
   const h = location.hash.slice(1);
-  if (S.utest && S.utest.sh && S.utest.sh.graded && !(h === 'test' && S.utest.date === today())) { if (S.utest.date === today()) award('unit_test'); S.utest = null; save(); }   // 채점 끝난 시험지는 결과가 저장돼 있으니 정리
+  if (S.utest && S.utest.sh && S.utest.sh.graded && !(h === 'test' && S.utest.date === today())) { const g = S.utest.sh.graded, td = S.utest.date === today(); if (td) award('unit_test'); S.utest = null; save();   // 채점 끝난 시험지는 결과가 저장돼 있으니 정리
+    if (td && window.RW) setTimeout(() => RW.celebrate(S, D, 'test', {first: g.filter(x => x && x.ok).length, total: g.length}, save), 300); }
   const doneT = PROGRESS.missionsToday(S) >= PROGRESS.lessonNo(S);
   if (h === 'course') {                 // 오늘의 코스에서 옴: 매일 학습과 같은 단원으로 미션
     if (doneT) render();
     else { if (!(S.active && S.active.date === today())) { S.grade = PROGRESS.dailyGrade(S); S.unitId = PROGRESS.dailyUnit(S, D); } startMission(); } }
   else if (h === 'mission' && S.unitId && !doneT) startMission();
-  else if (h === 'review' && S.wrong.some(w => w.sat !== 'done')) startReview();
+  else if (h === 'review' && S.wrong.some(w => w.sat !== 'done' && (w.date || '') < today())) startReview();
   else if (h === 'test' && S.utest && S.utest.date === today()) go('test');
   else if (h === 'test' && PROGRESS.testDue(S, D)) startTest(PROGRESS.testDue(S, D));
   else if (h === 'parent') go('parent'); else render(); }

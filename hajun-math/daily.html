@@ -105,6 +105,7 @@ h2{font-size:21px;margin:0 0 10px}h3{font-size:18px;margin:0 0 8px}
 <script src="progress.js"></script>
 <script src="reward.js"></script>
 <script src="notify.js"></script>
+<script src="sync.js"></script>
 <script src="grading.js"></script>
 <script src="arith_gen.js"></script>
 <script>
@@ -129,6 +130,9 @@ S.settings = Object.assign({openAll:false, opened:{}}, S.settings || {});
 S.settings.daily = Object.assign({grade:5, perRound:6, weekGoal:15, reward:'주말에 게임 30분 더 (부모님과 약속)'}, S.settings.daily || {});
 S.daily = Object.assign({log:[], bestCombo:0, unit:null}, S.daily || {});
 function save(){ try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) { alert('기록 저장에 실패했어요.'); } }
+// 다른 창(탭)에서 기록을 저장하면 이 창도 최신 기록으로 다시 연다 (오래된 기록으로 덮어쓰지 않도록) · 2026-11-28 교차검증
+window.addEventListener('storage', e => { if (e.key === STORE) location.reload(); });
+
 
 const ds = d => d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const today = () => ds(new Date());
@@ -183,7 +187,8 @@ function buildRound(){
   // 2) 간격 반복: 복습 날짜가 된 유형부터 (모자라면 날짜가 가까운 유형으로 채움 · 미리 푼 것은 칸이 오르지 않음)
   const t = today(), queue = P.reviewQueue(S, D, uid).filter(x => byFam[x.f] && !usedFam.includes(x.f));
   const gapOf = x => Math.round((new Date(t + 'T12:00:00') - new Date(x.last + 'T12:00:00')) / 864e5);
-  for (let k = 0; items.length < n && queue.length && k < n * 3; k++) { const x = queue[k % queue.length];
+  const famCnt = f => items.filter(it => byId[it.qid].f === f).length;
+  for (let k = 0; items.length < n && queue.length && k < n * 3; k++) { const x = queue[k % queue.length]; if (famCnt(x.f) >= 2) continue;   // 한 판에 같은 유형은 2문제까지
     add(pickFromFamily(x.f, avoid), x.u === uid ? 'unit' : 'review', {gap: gapOf(x), due: x.due <= t}); }
   if (!items.length) { const f = shuffle([...new Set((byUnit[uid] || []).filter(q => q.d === 1).map(q => q.f))])[0]; add(f && pickFromFamily(f, avoid), 'unit'); }   // 복습할 것이 없는 첫날: 기본 1문제
   items.forEach(it => { it.input = ''; it.conf = null; });
@@ -199,7 +204,7 @@ function buildRound(){
 let page = 'home', R = null, moveT = null;
 function todayRounds(){ return S.daily.log.filter(r => r.date === today()).length; }
 // 꼭 할 판 수 = 하루 공부양(기본 2판) × 오늘 몇 번째 수업인지. 그다음 한 판은 선택
-function needRounds(){ return P.dose(S) * P.lessonNo(S); }
+function needRounds(){ return P.rounds(S) * P.lessonNo(S); }
 function maxRounds(){ return needRounds() + 1; }
 function go(p){ page = p; render(); window.scrollTo(0,0); }
 function keep(){ S.daily.cur = (R && R.date === today() && !R.result) ? R : null; save(); }   // 새로고침해도 이어서 풀 수 있게
@@ -271,7 +276,9 @@ function submitRound(){
       S.seen[q.id] = true;
       it.att = S.attempts.length;
       S.attempts.push({qid:q.id, v:q.v, f:q.f, u:q.u, date:today(), at:new Date().toISOString(), ans:text, ok:g.ok, hint:false, conf, mode, src:'daily'});
-      if (!g.ok && (it.role === 'unit' || it.role === 'review')) { if (!S.wrong.some(w => w.qid === q.id)) S.wrong.push({qid:q.id, v:q.v, f:q.f, u:q.u, date:today(), repair:'todo', sat:'todo', ans:text}); }
+      if (!g.ok && (it.role === 'unit' || it.role === 'review')) { const old = S.wrong.find(w => w.qid === q.id);
+        if (!old) S.wrong.push({qid:q.id, v:q.v, f:q.f, u:q.u, date:today(), repair:'todo', sat:'todo', ans:text});
+        else if (old.repair === 'success' && old.sat === 'done') Object.assign(old, {date: today(), repair: 'todo', sat: 'todo', parentSeen: false, parentSeenDate: null, ans: text}); }   // 졸업했던 문제를 다시 틀리면 다시
       if (it.role === 'repair') S.wrong.filter(w => w.f === q.f && w.repair !== 'success').forEach(w => { if (g.ok) { w.repair = 'success'; w.repairDate = today(); } else w.repair = 'pending'; });
     } else if (!g.ok) {
       (S.daily.arithMiss ||= []).push({date:today(), at:new Date().toISOString(), q:plainArith(it.p.html), a:text || '(빈칸)', c:AR.textFrac(it.p.ans), why:g.why});
@@ -459,7 +466,7 @@ function homeView(){
       <div class="muted">⭐ ${st}개 모음${f.next ? ` · ${nextNeed}개 더 모으면 ${f.next[1]} ${f.next[2]}로 진화!` : ' · 최고 단계!'} · 🔥 최고 ${S.daily.bestCombo}연속</div></div></div></div>
     <div class="card"><h2>🔁 오늘의 복습 레이스</h2>
       <div class="dots">${[...Array(maxRounds())].map((_, k) => k + 1).map(i => `<span class="${rounds >= i ? 'on' : ''}">${rounds >= i ? '✓' : i}</span>`).join('')}<span style="background:none;width:auto" class="muted">${rounds >= maxRounds() ? rounds + '판 완주!' : rounds >= needRounds() ? `꼭 할 ${needRounds()}판 완료 · ${maxRounds()}판은 선택` : `${needRounds()}판은 꼭 · ${maxRounds()}판은 선택`}</span></div>
-      <div class="muted">지금 단원: <b>${u.g}-${u.s} ${esc(u.title)}</b> ${stage.stage ? stage.icon : ''} · 한 판 ${S.settings.daily.perRound}문제쯤 (약 7분) · 복습할 날이 된 유형 ${P.reviewDue(S, D)}개 (간격 1→3→7→14→30일)</div>
+      <div class="muted">지금 단원: <b>${u.g}-${u.s} ${esc(u.title)}</b> ${stage.stage ? stage.icon : ''} · 한 판 ${S.settings.daily.perRound}문제쯤 · 복습할 날이 된 유형 ${P.reviewDue(S, D)}개 (간격 1→3→7→14→30일)</div>
       ${S.daily.cur && S.daily.cur.date === today() ? `<button class="btn big orange" onclick="resumeRound()">▶ ${S.daily.cur.round}판 이어서 풀기 (${S.daily.cur.phase === 'solve' || S.daily.cur.phase === 'sheet' ? '제출 전' : '고치기 중'})</button>`
         : rounds >= maxRounds() ? '<div class="boom">🏆 오늘은 충분히 달렸어요!</div>' : `<button class="btn big orange" onclick="startRound()">▶ ${rounds + 1}판 시작${rounds >= needRounds() ? ' (선택)' : ''}</button>`}</div>
     <div class="card"><h2>📈 실력 게이지</h2>${gaugeHTML(`${u.g}-${u.s} ${esc(u.title)}`, was, now)}
@@ -477,7 +484,7 @@ function parentView(){
     <div class="muted">학년</div><div class="setrow">${[4,5,6].map(x => `<button class="btn small ${g === x ? '' : 'ghost'}" onclick="S.settings.daily.grade=${x};S.grade=${x};S.daily.unit=null;save();render()">${x}학년${x === 5 ? ' (선행)' : ''}</button>`).join('')}</div>
     <div class="muted">지금 단원 (열린 단원만 고를 수 있어요. 순서대로 열리고, 앞 단원이 🌿가 되면 다음 단원이 열려요)</div>
     <div class="setrow">${D.units.filter(u => u.g === g).map(u => { const open = P.unitOpen(S, D, u.id); return `<button class="btn small ${u.id === uid ? '' : 'ghost'}" ${open ? '' : 'disabled'} onclick="S.daily.unit='${u.id}';if(!(S.active&&S.active.date===today()))S.unitId='${u.id}';save();render()">${u.g}-${u.s} ${esc(u.title)}</button>`; }).join('')}</div>
-    <div class="muted">하루 공부양 (연산·복습 판 수와 미션 문제 수)</div><div class="setrow">${[[2,'많이 (기본) · 연산·복습 2판 + 미션 기본 10·응용 5 · 약 1시간'],[1,'적게 · 1판씩 + 미션 기본 2·응용 2 · 약 27분']].map(([x,t]) => `<button class="btn small ${P.dose(S) === x ? '' : 'ghost'}" onclick="S.settings.dose=${x};save();render()">${t}</button>`).join('')}</div>
+    <div class="muted">하루 공부양 (연산·복습 판 수와 미션 문제 수)</div><div class="setrow">${[[1,2,'보통 (기본) · 연산·복습 1판 + 미션 기본 10·응용 5 · 약 45분'],[2,2,'많이 · 2판씩 + 미션 기본 10·응용 5 · 약 1시간'],[1,1,'적게 · 1판씩 + 미션 기본 2·응용 2 · 약 27분']].map(([r,x,t]) => `<button class="btn small ${P.rounds(S) === r && P.dose(S) === x ? '' : 'ghost'}" onclick="S.settings.rounds=${r};S.settings.dose=${x};save();render()">${t}</button>`).join('')}</div>
     <div class="muted">한 판 문제 수</div><div class="setrow">${[5,6,8].map(x => `<button class="btn small ${ds_.perRound === x ? '' : 'ghost'}" onclick="S.settings.daily.perRound=${x};save();render()">${x}문제${x === 6 ? ' (기본)' : ''}</button>`).join('')}</div>
     <div class="muted">주간 목표 별과 약속 보상 (1판에 별 1~3개, 평일 5일 × 1판 ≈ 별 10~15개)</div>
     <div class="setrow"><input type="number" min="3" max="45" value="${ds_.weekGoal}" style="width:90px" onchange="S.settings.daily.weekGoal=Math.max(1,+this.value||15);save()"> 개 →

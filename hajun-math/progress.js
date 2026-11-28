@@ -98,7 +98,7 @@
     ];
   }
 
-  // 오답 상자 현황 (현재 구현된 칸: 당일 확인 · 토요일 원래 문제)
+  // 오답 상자 현황 (현재 구현된 칸: 당일 확인 · 금요일 원래 문제)
   function wrongBox(S) {
     const w = S.wrong || [];
     return {
@@ -120,6 +120,7 @@
     skills: [
       { id: 'mul-table',  g: 0, name: '곱셈구구',            ex: '7 × 8',          n: 20 },
       { id: 'div-table',  g: 0, name: '나눗셈구구',          ex: '56 ÷ 8',         n: 20 },
+      { id: 'g4-frac',    g: 0, name: '분수 기초 (같은 분모)', ex: '2와 3/5 − 4/5', n: 8 },
       { id: 'g4-addsub',  g: 4, u: '4-1-1', name: '큰 수 덧셈·뺄셈',     ex: '4,528 + 3,967',  n: 10 },
       { id: 'g4-round',   g: 4, u: '4-1-3', name: '몇십·몇백 곱셈',      ex: '300 × 40',       n: 10 },
       { id: 'g4-mul',     g: 4, u: '4-1-3', name: '세 자리 × 두 자리',    ex: '347 × 26',       n: 6 },
@@ -174,7 +175,7 @@
 
   /* ---------- 🗺️ 오늘의 학습 코스 (매일 같은 순서로 클릭해서 완성) ----------
      ① ⚡ 연산 기록 깨기 → ② 🏃 매일 학습 1판 → ③ 📚 오늘의 미션(개념·기본·응용·오답 확인·돌아보기)
-     → (토요일·복습할 오답이 있으면) ④ 🗓️ 토요일 복습. 오늘 단원은 매일 학습과 미션이 같은 단원. */
+     → (금요일·복습할 오답이 있으면) ④ 🗓️ 금요일 복습. 토·일은 쉬는 날(코스는 선택). 오늘 단원은 매일 학습과 미션이 같은 단원. */
   function ymd(d) { d = d || new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function dailyGrade(S) { return (S.settings && S.settings.daily && S.settings.daily.grade) || 5; }
   /* ---------- 하루 공부양(2배) · 내일 수업 미리 하기 (2026-11-24) ----------
@@ -182,6 +183,18 @@
      lessonNo: 오늘 몇 번째 수업인지. 오늘 코스를 다 마치면 '내일 수업 미리 하기'로 다음 수업(최대 MAX_LESSONS)을 이어서 함 */
   const MAX_LESSONS = 3;
   function dose(S) { return (S.settings && S.settings.dose) === 1 ? 1 : 2; }
+  // 연산·복습 판 수 (2026-11-28: 하루 45분 안쪽 — 하준이는 1시간이 넘으면 힘들어함. 기본 1판, 부모님이 2판으로 올릴 수 있음)
+  function rounds(S) { return (S.settings && S.settings.rounds) === 2 ? 2 : 1; }
+  // 🎮 주말 게임 보너스 티켓 (아빠와 약속: 토·일 30분씩) — 이번 주 월~일 기준
+  function weekRange(d) { d = d || new Date(); const w = (d.getDay() + 6) % 7, mon = new Date(d); mon.setDate(d.getDate() - w); return [...Array(7)].map((_, i) => { const x = new Date(mon); x.setDate(mon.getDate() + i); return ymd(x); }); }
+  function weekendTickets(S, D, when) {
+    const wk = weekRange(when), wd = wk.slice(0, 5), R = rounds(S), dl = (S.drill && S.drill.log) || [], days = S.days || {};
+    const courseDone = d => { const x = days[d] || {}; return ((x.missions || 0) >= 1 || ['success', 'learning_done_check_pending'].includes(x.status)) && dl.filter(r => r.date === d).length >= R; };
+    const cd = wd.filter(courseDone).length, clean = dl.filter(r => wk.includes(r.date) && r.wrong === 0).length;
+    return { week: wk,
+      sat: { key: 'sat', name: '토요일 게임 30분', rule: '평일 코스 완주 4일', have: cd, need: 4, won: cd >= 4, unit: '일' },
+      sun: { key: 'sun', name: '일요일 게임 30분', rule: '연산 실수 0인 판 3번', have: clean, need: 3, won: clean >= 3, unit: '판' } };
+  }
   function lessonNo(S) { const L = S.lessons; return L && L.date === ymd() && L.n > 1 ? L.n : 1; }
   function missionsToday(S) { const d = (S.days || {})[ymd()] || {};
     return d.missions || (d.status === 'success' || d.status === 'learning_done_check_pending' ? 1 : 0); }
@@ -318,13 +331,15 @@
     const { byId, unitById } = index(D), t = ymd(), g = uid.split('-')[0], order = index(D).order[unitById[uid].g] || [];
     const wrongs = (S.wrong || []).filter(w => (w.repair === 'pending' || w.repair === 'todo') && (w.date || '') < t && w.u && w.u.split('-')[0] === g && w.u <= uid);
     const fams = [...new Set((S.attempts || []).filter(a => a.u === uid && a.date < t && byId[a.qid] && a.mode !== 'test').map(a => a.f))];
-    const units = order.slice(0, Math.max(0, order.indexOf(uid))).filter(x => (S.attempts || []).some(a => a.u === x && a.date < t));
+    const units = order.slice(0, Math.max(0, order.indexOf(uid))).filter(x => (S.attempts || []).some(a => a.u === x && a.date < t && a.mode !== 'test'));
     return { wrongs, fams, units };
   }
-  function reviewReady(S, D) { const r = reviewSource(S, D, dailyUnit(S, D)); return !!(r.wrongs.length || r.fams.length || r.units.length); }
+  function reviewReady(S, D) { const u = dailyUnit(S, D), r = reviewSource(S, D, u); return !!(r.wrongs.length || reviewQueue(S, D, u).some(x => x.due <= ymd())); }   // 오늘 복습할 날이 된 유형이 있을 때만
   function course(S, D) {
-    const t = ymd(), sat = new Date().getDay() === 6, k = lessonNo(S), n = dose(S);
-    const rec = drillRecommend(S, D, dailyGrade(S)), dToday = ((S.drill && S.drill.log) || []).filter(r => r.date === t);
+    const t = ymd(), day = new Date().getDay(), sat = day === 5, weekend = day === 0 || day === 6, k = lessonNo(S), n = rounds(S);   // 2026-11-28: 주간 복습은 금요일, 주말은 쉬는 날(아빠 결정)
+    // 집중 연산(기본: 분수 기초): 짝수 날에는 아직 못 익힌 집중 연산을 먼저 (아빠: 분수가 약함)
+    const fid = (S.settings && S.settings.drillFocus) || 'g4-frac', fk = drillSkills(dailyGrade(S)).find(x => x.id === fid);
+    const rec = (fk && !drillLevel(S, fk.id).done && new Date().getDate() % 2 === 0) ? fk : drillRecommend(S, D, dailyGrade(S)), dToday = ((S.drill && S.drill.log) || []).filter(r => r.date === t);
     const rToday = ((S.daily && S.daily.log) || []).filter(r => r.date === t);
     const inLesson = cnt => Math.max(0, Math.min(n, cnt - n * (k - 1)));    // 이번 수업에서 한 판 수
     const dN = inLesson(dToday.length), rN = inLesson(rToday.length), prog = x => n > 1 ? ` · ${x}/${n}판` : '';
@@ -343,13 +358,13 @@
       { key: 'mission', icon: '📚', name: k > 1 ? `${k}번째 수업 미션` : '오늘의 미션', min: missionCounts(S).min,
         desc: (fnote ? fnote + ' · ' : '') + `개념 정리 → 기본 ${missionCounts(S).basic}문제로 개념 익히기 → 응용 ${missionCounts(S).app}문제로 사고력 훈련 → 오답 확인 → 돌아보기`,
         href: 'mission.html#course', done: missionsToday(S) >= k });
-    const satWait = (S.wrong || []).filter(w => w.sat !== 'done').length;
-    if (k === 1 && sat && (satWait || (S.xpAwards || {})[t + '|saturday_review']))
-      steps.push({ key: 'review', icon: '🗓️', name: '토요일 복습', min: 10, desc: `처음 틀렸던 문제 ${satWait}개를 해설 없이 다시`,
-        href: 'mission.html#review', done: !!(S.xpAwards || {})[t + '|saturday_review'] });
+    const satWait = (S.wrong || []).filter(w => w.sat !== 'done' && (w.date || '') < t).length, satDone = !!((S.satDone || {})[t] || (S.xpAwards || {})[t + '|saturday_review']);   // 그날 틀린 문제는 다음 토요일에
+    if (k === 1 && sat && (satWait || satDone))
+      steps.push({ key: 'review', icon: '🗓️', name: '금요일 복습', min: 10, desc: `처음 틀렸던 문제 ${satWait}개를 해설 없이 다시`,
+        href: 'mission.html#review', done: satDone });
     steps.forEach((s, i) => { s.no = i + 1; });
     const next = steps.find(s => !s.done) || null;
-    return { steps, next, done: steps.filter(s => s.done).length, total: steps.length, min: steps.reduce((a, s) => a + s.min, 0), lesson: k, dose: n };
+    return { steps, next, done: steps.filter(s => s.done).length, total: steps.length, min: steps.reduce((a, s) => a + s.min, 0), lesson: k, dose: n, weekend };
   }
   /* ---------- 💬 오늘의 피드백: 오늘 기록으로 칭찬할 점·더 잘할 점을 바로 알려 줌 (기기 안에서 규칙으로 계산) ---------- */
   function todayReport(S, D) {
@@ -488,5 +503,5 @@
   }
 
   window.PROGRESS = { RULES, STAGES, unitStage, unitOpen, recommendedUnit, ladder, wrongBox, index,
-    DRILL, drillSkills, drillLevel, fluency, unitScore, dailyGrade, dailyUnit, drillLimit, drillOpen, drillRecommend, course, courseBanner, todayReport, dose, missionCounts, lessonNo, missionsToday, xpCap, xpKey, freshUnit, canNextLesson, startNextLesson, nextLessonHTML, MAX_LESSONS, reviewSource, reviewReady, SRS_DAYS, srsState, reviewQueue, reviewDue, addDays, TEST, unitTests, testToday, testDue, testVerdict, RETEST_DAYS, lastTest, testRank, unitDone, remedialUnit, fastTrack, focus, testNext, reportHTML, submitFeedback, feedbackHTML };
+    DRILL, drillSkills, drillLevel, fluency, unitScore, dailyGrade, dailyUnit, drillLimit, drillOpen, drillRecommend, course, courseBanner, todayReport, dose, missionCounts, lessonNo, missionsToday, xpCap, xpKey, freshUnit, canNextLesson, startNextLesson, nextLessonHTML, MAX_LESSONS, rounds, weekRange, weekendTickets, reviewSource, reviewReady, SRS_DAYS, srsState, reviewQueue, reviewDue, addDays, TEST, unitTests, testToday, testDue, testVerdict, RETEST_DAYS, lastTest, testRank, unitDone, remedialUnit, fastTrack, focus, testNext, reportHTML, submitFeedback, feedbackHTML };
 })();

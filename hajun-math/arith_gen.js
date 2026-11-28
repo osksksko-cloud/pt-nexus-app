@@ -47,6 +47,13 @@ const GEN = {
   'g5-gcd'(){ const g = rnd(2,12); let m = rnd(2,9), n = rnd(2,9); while (m === n || gcd(m,n) !== 1) { m = rnd(2,9); n = rnd(2,9); }
     const a = g*m, b = g*n, isG = Math.random() < .5;
     return {html:`${a}${josa(a)} ${b}의 ${isG?'최대공약수':'최소공배수'}`, ans:F(isG ? g : g*m*n), kind:'int', small:true}; },
+  'g4-frac'(){ const d = rnd(3,12), k = rnd(0,2);   // 같은 분모 덧셈·뺄셈(대분수 포함) · 자연수에서 분수 빼기 (2026-11-28 분수 기초)
+    if (k === 2) { const w = rnd(1,5), a = rnd(1,d-1); return {html:`${w} − ${frHTML(F(a,d))}`, ans: sub(F(w), F(a,d)), kind:'frac'}; }
+    let a = rnd(1,d-1), b = rnd(1,d-1), w1 = Math.random()<.6 ? rnd(1,3) : 0, w2 = w1 && Math.random()<.5 ? rnd(0,w1) : 0, plus = k === 0;
+    let X = F(w1*d + a, d), Y = F(w2*d + b, d);
+    if (!plus && X.n*Y.d <= Y.n*X.d) { [a,b] = [b,a]; [w1,w2] = [w2,w1]; [X,Y] = [Y,X]; }
+    if (!plus && X.n*Y.d === Y.n*X.d) plus = true;
+    return {html:`${mixedHTML(w1,a,d)} ${plus?'+':'−'} ${mixedHTML(w2,b,d)}`, ans: plus ? add(X,Y) : sub(X,Y), kind:'frac'}; },
   'g5-fracadd'(){ let x = properFrac(2,10), y = properFrac(2,10); while (x.d === y.d) y = properFrac(2,10);
     let w1 = Math.random()<.4 ? rnd(1,3) : 0, w2 = w1 && Math.random()<.6 ? rnd(0,w1) : 0;
     let X = F(w1*x.d + x.n, x.d), Y = F(w2*y.d + y.n, y.d), plus = Math.random() < .5;

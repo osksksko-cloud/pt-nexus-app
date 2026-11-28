@@ -1,6 +1,6 @@
 /* ---------------------------------------------------------------
    📱 부모님 휴대폰 알림 (ntfy.sh, 2026-11-24)
-   - 코스 단계(연산·복습·미션·토요일 복습)를 마칠 때마다 결과 요약을 부모님 휴대폰으로 보낸다.
+   - 코스 단계(연산·복습·미션·금요일 복습)를 마칠 때마다 결과 요약을 부모님 휴대폰으로 보낸다.
    - 알림 채널 이름은 코드에 넣지 않는다. 아이패드에서 한 번 start.html?alert=채널이름 으로 열면
      이 기기에만 저장된다. (채널 이름을 모르는 사람은 알림을 볼 수 없음)
    - 인터넷이 끊겨 못 보낸 알림은 다음에 기록이 저장될 때 다시 보낸다.
@@ -73,7 +73,7 @@
           msg: `${unitName(d.unitId)}\n${res}\n오늘 처음 푼 문제 정답 ${d.firstOk || 0}/${d.total || 0}${d.feel ? '\n기분 ' + d.feel : ''}${d.note ? '\n돌아보기: “' + d.note + '”' : ''}` + wrongBlock(mw.map(a => bankLine(S, a, '')).filter(Boolean)) }); }
       if (st.key === 'review') { const ok = (S.wrong || []).filter(w => w.satDate === t).length;
         const rw = fresh((S.attempts || []).filter(a => a.date === t && a.mode === 'saturday' && !a.ok));
-        out.push({ key: pre + 'review', title: '🗓️ 토요일 복습 완료', marks: rw.map(wk), msg: `처음 틀렸던 문제 중 ${ok}개를 해설 없이 다시 맞혔어요` + wrongBlock(rw.map(a => bankLine(S, a, '__none')).filter(Boolean)).replace('❌ 틀린 문제', '❌ 아직 헷갈리는 문제') }); }
+        out.push({ key: pre + 'review', title: '🗓️ 금요일 복습 완료', marks: rw.map(wk), msg: `처음 틀렸던 문제 중 ${ok}개를 해설 없이 다시 맞혔어요` + wrongBlock(rw.map(a => bankLine(S, a, '__none')).filter(Boolean)).replace('❌ 틀린 문제', '❌ 아직 헷갈리는 문제') }); }
     });
     /* 테스트 알림은 코스 단계와 상관없이 (수업이 바뀐 뒤 다시 연결돼도 보냄) */
     { const r = P.testToday(S); if (r) { const v = P.testVerdict(r);

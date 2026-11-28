@@ -26,6 +26,7 @@ function grade(q, text){
     const p = parseValue(text, q.a.unit), want = storedValue(q.a.value);
     const ok = p.v[0] === want[0] && p.v[1] === want[1];
     if (ok && q.a.simp && p.raw && gcd(p.raw[0], p.raw[1]) !== 1n) return {ok:false, msg:'값은 맞아요! 더 간단한 분수(기약분수)로 써 보세요.', retry:true};
+    if (ok && q.a.simp && !p.raw && want[1] !== 1n && String(text).includes('.')) return {ok:false, msg:'값은 맞아요! 소수 말고 기약분수(예: 3/4)로 써 보세요.', retry:true};   // 기약분수로 나타내라는 문제에 소수로 답한 경우
     return {ok};
   } catch(e) { return {ok:false, msg:'숫자, 분수(3/4), 대분수(1과 3/4) 형태로 써 주세요.', retry:true}; }
 }

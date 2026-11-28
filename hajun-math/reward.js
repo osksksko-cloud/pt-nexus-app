@@ -86,12 +86,12 @@
     bg.querySelector('.rw-btn').onclick = close; bg.onclick = e => { if (e.target === bg) close(); };
     document.body.appendChild(bg);
   }
-  const ICON = { drill: '⚡', daily: '🔁', mission: '📚', test: '🏁', review: '🗓️' }, NAME = { drill: '연산', daily: '복습', mission: '오늘의 미션', test: '단원 테스트', review: '토요일 복습' };
+  const ICON = { drill: '⚡', daily: '🔁', mission: '📚', test: '🏁', review: '🗓️' }, NAME = { drill: '연산', daily: '복습', mission: '오늘의 미션', test: '단원 테스트', review: '금요일 복습' };
 
   function celebrate(S, D, step, info, save, onClose) {
     info = info || {};
     const R = store(S), t = P.course(S, D), k = P.lessonNo ? P.lessonNo(S) : 1, day = new Date(), T = day.getFullYear() + '-' + String(day.getMonth() + 1).padStart(2, '0') + '-' + String(day.getDate()).padStart(2, '0');
-    const main = t.steps, me = main.find(s => s.key === step);   // 코스 전체(테스트·토요일 복습이 있는 날은 그것까지)
+    const main = t.steps, me = main.find(s => s.key === step);   // 코스 전체(테스트·금요일 복습이 있는 날은 그것까지)
     const prizes = [];
     if (me && me.done && !R.got[T + '|' + k + '|' + step]) { const s = draw(S, 0, info.perfect ? 0.2 : 0); R.got[T + '|' + k + '|' + step] = s[0]; prizes.push(['스티커', s]); }
     const allDone = main.length && main.every(s => s.done);
