@@ -73,11 +73,7 @@ function totalXP(){ return Object.values(S.xpAwards).reduce((a,b)=>a+b,0); }
 function dayXP(){ return Object.entries(S.xpAwards).filter(([k])=>k.startsWith(today()+'|') && !k.endsWith('|drill')).reduce((a,[,v])=>a+v,0); }
 const unitById = Object.fromEntries(D.units.map(u => [u.id, u]));
 
-function ticketCard(){   // 🎮 주말 게임 보너스 (2026-11-28, 아빠와 약속)
-  const T = P.weekendTickets(S, D), L = P.weekendTickets(S, D, new Date(Date.now() - 7 * 864e5));
-  const row = (t, l) => `<div class="tk ${t.won ? 'won' : ''}"><div style="flex:1"><b>🎟️ ${t.name}</b><div class="muted">${t.rule} · 지금 <b>${t.have}</b>/${t.need}${t.unit} · 지난주 ${l.have}${t.unit}${t.have > l.have ? ' → 지난주 나를 이겼어요! 🏆' : ''}</div><div class="bar"><i style="width:${Math.min(100, t.have / t.need * 100)}%"></i></div></div><span class="st">${t.won ? '획득!' : '도전 중'}</span></div>`;
-  return `<div class="card" style="border:2px solid #7c3aed"><h2>🎮 주말 게임 보너스 <span class="muted" style="font-weight:400">· 아빠와 약속 · 이번 주 월~일</span></h2>${row(T.sat, L.sat)}${row(T.sun, L.sun)}<p class="muted" style="margin:8px 0 0">두 장 다 모으면 주말 게임 1시간! 지난주 나보다 많이 하면 이기는 거예요 💪</p></div>`;
-}
+/* 주말 게임 티켓 카드는 2026-11-30 아빠 요청(보상 보류)으로 뺌. 규칙은 progress.js weekendTickets 에 남아 있음. */
 function courseCard(){
   const c = P.course(S, D), u = unitById[P.dailyUnit(S, D)];
   const steps = c.steps.map(st => { const cls = st.done ? 'done' : (c.next && st.key === c.next.key ? 'now' : 'wait');
@@ -129,7 +125,6 @@ function render(){
     <p class="muted" style="margin:10px 0 0">레벨은 꾸준히 공부한 기록이에요. 실력은 아래 단원 지도의 🌱🌿🌳⭐로 봐요.</p></div>
 
   ${courseCard()}
-  ${ticketCard()}
   ${window.RW ? RW.albumHTML(S) : ''}
 
   ${dailyCard()}

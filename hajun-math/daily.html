@@ -127,7 +127,7 @@ const unitById = Object.fromEntries(D.units.map(u => [u.id, u]));
 let S; try { S = JSON.parse(localStorage.getItem(STORE)) || {}; } catch (e) { S = {}; }
 S = Object.assign({grade:4, unitId:null, xpAwards:{}, seen:{}, attempts:[], wrong:[], days:{}, active:null, review:null}, S);
 S.settings = Object.assign({openAll:false, opened:{}}, S.settings || {});
-S.settings.daily = Object.assign({grade:5, perRound:6, weekGoal:15, reward:'주말에 게임 30분 더 (부모님과 약속)'}, S.settings.daily || {});
+S.settings.daily = Object.assign({grade:5, perRound:6, weekGoal:15}, S.settings.daily || {});   // 보상 문구는 2026-11-30 아빠 요청으로 뺌
 S.daily = Object.assign({log:[], bestCombo:0, unit:null}, S.daily || {});
 function save(){ try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) { alert('기록 저장에 실패했어요.'); } }
 // 다른 창(탭)에서 기록을 저장하면 이 창도 최신 기록으로 다시 연다 (오래된 기록으로 덮어쓰지 않도록) · 2026-11-28 교차검증
@@ -472,8 +472,8 @@ function homeView(){
     <div class="card"><h2>📈 실력 게이지</h2>${gaugeHTML(`${u.g}-${u.s} ${esc(u.title)}`, was, now)}
       <div class="muted" style="margin:4px 0 10px">${esc(stage.next)}</div><div class="ulist">${ulist}</div></div>
     <div class="card"><h2>이번 주</h2><div class="week">${wd.map(cell).join('')}</div>
-      <div class="reward"><b>🎁 이번 주 목표: 별 ${goal}개</b> → ${esc(S.settings.daily.reward)}<div class="bar"><i style="width:${Math.min(100, wStars / goal * 100)}%"></i></div>
-      <div class="muted">${wStars >= goal ? '🎉 목표 달성! 부모님께 보여 드려요' : `지금 ⭐ ${wStars} / ${goal} · ${goal - wStars}개 남았어요`}</div></div></div>`;
+      <div class="reward"><b>⭐ 이번 주 별 목표: ${goal}개</b><div class="bar"><i style="width:${Math.min(100, wStars / goal * 100)}%"></i></div>
+      <div class="muted">${wStars >= goal ? '🎉 이번 주 목표 달성!' : `지금 ⭐ ${wStars} / ${goal} · ${goal - wStars}개 남았어요`}</div></div></div>`;
 }
 function parentView(){
   const ds_ = S.settings.daily, g = ds_.grade, uid = curUnit();
@@ -486,9 +486,8 @@ function parentView(){
     <div class="setrow">${D.units.filter(u => u.g === g).map(u => { const open = P.unitOpen(S, D, u.id); return `<button class="btn small ${u.id === uid ? '' : 'ghost'}" ${open ? '' : 'disabled'} onclick="S.daily.unit='${u.id}';if(!(S.active&&S.active.date===today()))S.unitId='${u.id}';save();render()">${u.g}-${u.s} ${esc(u.title)}</button>`; }).join('')}</div>
     <div class="muted">하루 공부양 (연산·복습 판 수와 미션 문제 수)</div><div class="setrow">${[[1,2,'보통 (기본) · 연산·복습 1판 + 미션 기본 10·응용 5 · 약 45분'],[2,2,'많이 · 2판씩 + 미션 기본 10·응용 5 · 약 1시간'],[1,1,'적게 · 1판씩 + 미션 기본 2·응용 2 · 약 27분']].map(([r,x,t]) => `<button class="btn small ${P.rounds(S) === r && P.dose(S) === x ? '' : 'ghost'}" onclick="S.settings.rounds=${r};S.settings.dose=${x};save();render()">${t}</button>`).join('')}</div>
     <div class="muted">한 판 문제 수</div><div class="setrow">${[5,6,8].map(x => `<button class="btn small ${ds_.perRound === x ? '' : 'ghost'}" onclick="S.settings.daily.perRound=${x};save();render()">${x}문제${x === 6 ? ' (기본)' : ''}</button>`).join('')}</div>
-    <div class="muted">주간 목표 별과 약속 보상 (1판에 별 1~3개, 평일 5일 × 1판 ≈ 별 10~15개)</div>
-    <div class="setrow"><input type="number" min="3" max="45" value="${ds_.weekGoal}" style="width:90px" onchange="S.settings.daily.weekGoal=Math.max(1,+this.value||15);save()"> 개 →
-      <input type="text" value="${esc(ds_.reward)}" style="flex:1;min-width:200px" onchange="S.settings.daily.reward=this.value;save()"></div>
+    <div class="muted">주간 목표 별 (1판에 별 1~3개, 평일 5일 × 1판 ≈ 별 10~15개)</div>
+    <div class="setrow"><input type="number" min="3" max="45" value="${ds_.weekGoal}" style="width:90px" onchange="S.settings.daily.weekGoal=Math.max(1,+this.value||15);save()"> 개</div>
     <a class="btn small" href="parent.html">👪 진행 상황·틀린 문제 보기</a></div>
     <div class="card"><h3>매일 학습 기록</h3>
       <p class="muted">‘확실해요’ 했는데 틀림: <b>${sureWrong}</b> (덜렁 실수 신호, 줄어들면 좋아요) · ‘아마도’로 맞힘: <b>${maybeOk}</b> (아직 확실히 모름)<br>틀린 이유: ${Object.entries(cc).map(([k,v]) => `${causes[k]} ${v}`).join(' · ') || '아직 없음'}</p>

@@ -231,8 +231,7 @@ function render(){
   const c = P.course(S, D);
   const courseHTML = `<div class="card"><h2>🗺️ 오늘의 학습 코스 ${c.done}/${c.total}</h2><p style="margin:0">${c.steps.map(x => `${x.done ? '✅' : '⬜'} ${x.no}. ${x.icon} ${esc(x.name)}`).join(' &nbsp; ')}</p>${P.reportHTML(S, D, '오늘 아이에게 보여 준 피드백') || '<p class="muted">오늘은 아직 공부 기록이 없어요.</p>'}</div>`;
   document.getElementById('app').innerHTML = courseHTML + weekCard() + summaryCard() + testsCard() + wrongCard() + daysCard() + unitsCard() + arithCard() +
-    (() => { const T = P.weekendTickets(S, D); const r = t => `${t.won ? '✅' : '⬜'} ${t.name} (${t.rule}: ${t.have}/${t.need}${t.unit})`; return `<div class="card"><h3>🎮 주말 게임 보너스 (이번 주)</h3><p>${r(T.sat)}<br>${r(T.sun)}</p><p class="muted">아빠와 약속: 토·일 30분씩. 조건은 시작 화면 카드와 같아요.</p></div>`; })() +
-    `<div class="card noprint"><h3>설정</h3><a class="btn" href="daily.html#parent">🏃 매일 학습: 학년·단원·문제 수·주간 보상</a><a class="btn" href="drill.html">⚡ 연산 훈련</a><a class="btn" href="mission.html#parent">📚 미션 단원 열기 · 기록 내보내기/가져오기</a></div>` + syncCard() + notifyCard();
+    `<div class="card noprint"><h3>설정</h3><a class="btn" href="daily.html#parent">🏃 매일 학습: 학년·단원·문제 수·주간 목표</a><a class="btn" href="drill.html">⚡ 연산 훈련</a><a class="btn" href="mission.html#parent">📚 미션 단원 열기 · 기록 내보내기/가져오기</a></div>` + syncCard() + notifyCard();
 }
 // 📱 부모님 휴대폰 알림 상태 (notify.js)
 /* ☁️ 기록 동기화 상태 (sync.js) — 연결·지금 보내기·내려받은 방향 보기 */
