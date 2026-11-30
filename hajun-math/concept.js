@@ -20,6 +20,13 @@
 @media (max-width:520px){.cp-vs{grid-template-columns:1fr}}`;
     document.head.appendChild(st);
   }
+  // 분수 답 세 칸 (2026-11-30, mission.html·drill.html 과 같은 모양): 자연수 · 분자/분모
+  function isFrac(c) { return !!(c.a && (c.a.simp || /\d\s*\/\s*\d/.test(String(c.a.value || '')))); }
+  function fracBoxes(i, v) {
+    const m = String(v || '').match(/^\s*(\d+)?\s*(?:와|과)?\s*(?:(\d+)\s*\/\s*(\d+))?\s*$/), f = m && (m[1] || m[2]) ? { w: m[1] || '', n: m[2] || '', d: m[3] || '' } : { w: '', n: '', d: '' };
+    const box = k => `<input id="cin${i}${k}" inputmode="numeric" autocomplete="off" value="${esc(f[k])}" oninput="this.value=this.value.replace(/\\D/g,'')" onkeydown="if(event.key==='Enter'){event.preventDefault();CONCEPT.check(${i})}">`;
+    return `<div class="fracin"><div class="fcol">${box('w')}<span>자연수</span></div><div class="fcol"><div class="fstack">${box('n')}${box('d')}</div><span>분자 / 분모</span></div></div>`;
+  }
   // ---------- 화면 ----------
   function html(ls, st, mode, extra) {
     css();
@@ -42,7 +49,7 @@
           const done = s.ok || s.shown;
           return `<div class="cp-chk"><div class="q">${i + 1}. ${esc(c.q)}</div>
             ${done ? `<div class="fb ${s.ok ? 'ok' : 'info'}" style="margin-top:8px">${s.ok ? `⭕ 정답! ${esc(c.a.value)}${c.a.unit ? ' ' + esc(c.a.unit) : ''}` : `답은 <b>${esc(c.a.value)}${c.a.unit ? ' ' + esc(c.a.unit) : ''}</b>이에요. ${esc(c.hint || '')}`}</div>`
-                 : `<div class="row"><input id="cin${i}" inputmode="decimal" value="${esc(s.input)}" placeholder="답" onkeydown="if(event.key==='Enter'){event.preventDefault();CONCEPT.check(${i})}">${c.a.unit ? `<span>${esc(c.a.unit)}</span>` : ''}<button class="btn small" onclick="CONCEPT.check(${i})">확인</button></div>
+                 : `<div class="row">${isFrac(c) ? fracBoxes(i, s.input) : `<input id="cin${i}" inputmode="decimal" value="${esc(s.input)}" placeholder="답" onkeydown="if(event.key==='Enter'){event.preventDefault();CONCEPT.check(${i})}">`}${c.a.unit ? `<span>${esc(c.a.unit)}</span>` : ''}<button class="btn small" onclick="CONCEPT.check(${i})">확인</button></div>
                     ${s.msg ? `<div class="fb no" style="margin-top:8px;padding:10px">${esc(s.msg)}${s.tries >= 1 && c.hint ? `<br>💡 힌트: ${esc(c.hint)}` : ''}</div>` : ''}`}</div>`; }).join(''); }
     else { title = '📚 새 낱말과 예제 하나 더';
       body = `<div class="cp-words">${ls.words.map(w => `<div><b>${esc(w[0])}</b> — ${esc(w[1])}</div>`).join('')}</div>${extra || ''}`; }
@@ -58,7 +65,9 @@
   function bind(ls, st, mode) { cur = { ls, st, mode }; }
   function go(d) { if (!cur) return; const n = pages(cur.ls); cur.st.page = Math.max(0, Math.min(n - 1, cur.st.page + d)); save(); render(); window.scrollTo(0, 0); }
   function check(i) { if (!cur) return; const c = cur.ls.check[i], s = cur.st.chk[i] || (cur.st.chk[i] = { tries: 0, ok: false, shown: false, input: '' });
-    const el = document.getElementById('cin' + i); s.input = el ? el.value : s.input;
+    const el = document.getElementById('cin' + i), fw = document.getElementById(`cin${i}w`);
+    if (fw) { const g = k => (document.getElementById(`cin${i}${k}`).value || '').replace(/\D/g, ''); const w = g('w'), n = g('n'), d = g('d'); s.input = (n || d) ? `${w ? w + ' ' : ''}${n}/${d}` : w; }
+    else s.input = el ? el.value : s.input;
     const g = grade({ a: { value: c.a.value, unit: c.a.unit || '', simp: !!c.a.simp } }, s.input);
     if (g.ok) { s.ok = true; s.msg = ''; }
     else if (g.retry || g.empty) s.msg = g.msg;             // 형식 오류는 횟수로 세지 않음
