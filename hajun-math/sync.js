@@ -31,13 +31,31 @@
   }
   const status = { pending: false, lastErr: null, last: () => get(LKEY) };
   function merge(a, b) { Object.keys(b || {}).forEach(k => { if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k])) { a[k] = a[k] && typeof a[k] === 'object' ? a[k] : {}; merge(a[k], b[k]); } else a[k] = b[k]; }); return a; }
+  // 기록 합치기: 같은 것은 건너뛰고(시도는 시각+문제, 판 기록은 시각, 날짜 기록은 날짜) 없는 것만 더한다
+  function mergeRecords(S, M) {
+    const addList = (key, list, idOf) => { if (!Array.isArray(list)) return; const cur = S[key] = Array.isArray(S[key]) ? S[key] : []; const seen = new Set(cur.map(idOf)); list.forEach(x => { const id = idOf(x); if (!seen.has(id)) { seen.add(id); cur.push(x); } }); };
+    addList('attempts', M.attempts, a => (a.at || a.date) + '|' + a.qid + '|' + a.mode);
+    addList('wrong', M.wrong, w => w.qid);
+    addList('sheetLog', M.sheetLog, x => x.date + '|' + x.kind + '|' + x.sec);
+    S.drill = S.drill || { log: [] }; S.drill.log = S.drill.log || []; const dl = S.drill.log, ds = new Set(dl.map(x => x.at || x.date + x.skill + x.sec)); (M.drillLog || []).forEach(x => { const id = x.at || x.date + x.skill + x.sec; if (!ds.has(id)) { ds.add(id); dl.push(x); } });
+    S.daily = S.daily || { log: [] }; S.daily.log = S.daily.log || []; const yl = S.daily.log, ys = new Set(yl.map(x => x.at || x.date + x.round)); (M.dailyLog || []).forEach(x => { const id = x.at || x.date + x.round; if (!ys.has(id)) { ys.add(id); yl.push(x); } });
+    S.days = S.days || {}; Object.entries(M.days || {}).forEach(([d, v]) => { if (!S.days[d]) S.days[d] = v; });
+    S.xpAwards = S.xpAwards || {}; Object.entries(M.xpAwards || {}).forEach(([k, v]) => { if (!S.xpAwards[k]) S.xpAwards[k] = v; });
+    S.seen = S.seen || {}; Object.keys(M.seen || {}).forEach(k => { S.seen[k] = true; });
+    S.tests = S.tests || {}; Object.entries(M.tests || {}).forEach(([u, list]) => { const cur = S.tests[u] = S.tests[u] || []; const ts = new Set(cur.map(x => x.at || x.date)); (list || []).forEach(x => { if (!ts.has(x.at || x.date)) cur.push(x); }); });
+    if (M.attempts) S.attempts.sort((a, b) => String(a.at || a.date).localeCompare(String(b.at || b.date)));
+    dl.sort((a, b) => String(a.at || a.date).localeCompare(String(b.at || b.date))); yl.sort((a, b) => String(a.at || a.date).localeCompare(String(b.at || b.date)));
+  }
   // 내려받은 방향 적용 → 적용했으면 true
   function applyRemote(r) {
     if (!r || !r.remote || !r.v) return false;
     let S; try { S = JSON.parse(get(STORE) || 'null'); } catch (e) { S = null; }
     if (!S) return false;
-    if (r.v <= ((S.sync && S.sync.v) || 0)) return false;
-    const R = r.remote; S.settings = S.settings || {};
+    const R = r.remote, done = (S.sync && S.sync.v) || 0, needMerge = !!(R.merge && ((S.sync && S.sync.mergedV) || 0) < r.v);   // 합치기는 예전 sync.js 가 버전만 올렸어도 따로 챙긴다
+    if (r.v <= done && !needMerge) return false;
+    S.settings = S.settings || {};
+    if (needMerge) { mergeRecords(S, R.merge); S.sync = Object.assign(S.sync || {}, { mergedV: r.v }); }   // 다른 저장소(사파리↔홈 화면)에 남아 있던 기록 합치기 (2026-11-30)
+    if (r.v <= done) { put(STORE, JSON.stringify(S)); return true; }
     if (R.settings) merge(S.settings, R.settings);
     if (R.unitId && !S.active) S.unitId = R.unitId;
     if (R.grade) S.grade = R.grade;
