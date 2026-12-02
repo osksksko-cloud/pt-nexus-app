@@ -106,6 +106,7 @@ h2{font-size:21px;margin:0 0 10px}h3{font-size:18px;margin:0 0 8px}
 <script src="reward.js"></script>
 <script src="notify.js"></script>
 <script src="sync.js"></script>
+<script src="scratch.js"></script>
 <script src="grading.js"></script>
 <script src="arith_gen.js"></script>
 <script>
@@ -240,10 +241,12 @@ function pickConf(conf){
   const it = curItem(), text = (it.input || '').trim();
   if (!text) { R.msg = '답을 먼저 눌러요. 모르면 ‹다음›으로 넘어갔다가 나중에 다시 와도 돼요.'; drawAnswer(); return; }
   const err = formatErr(it, text); if (err) { R.msg = err; drawAnswer(); return; }
+  if (it.kind === 'bank' && qOf(it).d >= 2 && !SCRATCH.wrote(padKey(R.idx)) && !R.nudged) { R.nudged = true; keep(); R.msg = '✏️ 식을 먼저 써 볼까? 연습장에 식을 쓰고 답을 고르면 실수가 줄어요. (그래도 넘어가려면 한 번 더 눌러요)'; drawAnswer(); return; }   // 응용은 한 판에 한 번만 권한다 (2026-12-02)
   it.conf = conf; R.msg = '';
   if (R.idx + 1 < R.items.length) R.idx++; else R.phase = 'sheet';
   keep(); render(); window.scrollTo(0,0);
 }
+function padKey(i){ return `d:${R.startedAt}:${i}`; }   // ✏️ 연습장 열쇠: 이 판의 몇 번 문제인지
 function jump(i){ if (!R || !['solve','sheet'].includes(R.phase)) return; R.phase = 'solve'; R.idx = i; R.msg = ''; keep(); render(); window.scrollTo(0,0); }
 function move(d){ if (R.idx + d < 0) return; if (R.idx + d >= R.items.length) { R.phase = 'sheet'; R.msg = ''; keep(); render(); window.scrollTo(0,0); return; } jump(R.idx + d); }
 function toSheet(){ if (!R || !['solve','sheet'].includes(R.phase)) return; R.phase = 'sheet'; R.msg = ''; keep(); render(); window.scrollTo(0,0); }
@@ -275,7 +278,7 @@ function submitRound(){
       const q = qOf(it), mode = (it.role === 'unit' || it.role === 'review') ? (q.d === 1 ? 'basic' : 'app') : 'repair';
       S.seen[q.id] = true;
       it.att = S.attempts.length;
-      S.attempts.push({qid:q.id, v:q.v, f:q.f, u:q.u, date:today(), at:new Date().toISOString(), ans:text, ok:g.ok, hint:false, conf, mode, src:'daily'});
+      S.attempts.push({qid:q.id, v:q.v, f:q.f, u:q.u, date:today(), at:new Date().toISOString(), ans:text, ok:g.ok, hint:false, conf, mode, src:'daily', pad: SCRATCH.wrote(padKey(i))});
       if (!g.ok && (it.role === 'unit' || it.role === 'review')) { const old = S.wrong.find(w => w.qid === q.id);
         if (!old) S.wrong.push({qid:q.id, v:q.v, f:q.f, u:q.u, date:today(), repair:'todo', sat:'todo', ans:text});
         else if (old.repair === 'success' && old.sat === 'done') Object.assign(old, {date: today(), repair: 'todo', sat: 'todo', parentSeen: false, parentSeenDate: null, ans: text}); }   // 졸업했던 문제를 다시 틀리면 다시
@@ -310,7 +313,7 @@ function checkRetry(){
   if (rt.kind === 'arith') { const r = AR.readAnswer(text, rt.p); if (r.err) { R.msg = r.err; drawAnswer(); return; } const j = AR.judge(r, rt.p); ok = j.ok; rt.why = j.why; }
   else { const q = byId[rt.qid], g = G.grade(q, text); if (g.empty || g.retry) { R.msg = g.msg; drawAnswer(); return; } ok = g.ok;
     S.seen[q.id] = true;
-    S.attempts.push({qid:q.id, v:q.v, f:q.f, u:q.u, date:today(), at:new Date().toISOString(), ans:text, ok, hint:false, conf:'sure', mode:'repair', src:'daily'});
+    S.attempts.push({qid:q.id, v:q.v, f:q.f, u:q.u, date:today(), at:new Date().toISOString(), ans:text, ok, hint:false, conf:'sure', mode:'repair', src:'daily', pad: SCRATCH.wrote(padKey('r' + R.fi))});
     S.wrong.filter(w => w.f === q.f && w.repair !== 'success').forEach(w => { if (ok) { w.repair = 'success'; w.repairDate = today(); } else w.repair = 'pending'; }); }
   rt.ans = text; rt.ok = ok; R.fstep = 'retryfb'; R.msg = ''; keep(); render();
 }
@@ -323,7 +326,7 @@ function finishRound(){
   const fixed = R.items.filter(it => it.retry && it.retry.ok).length;
   const rec = {date: today(), at: new Date().toISOString(), round: R.round, unit: R.unit, n: R.counted, firstOk: R.firstOk, stars, combo: R.maxCombo, sureWrong: R.sureWrong,
                sec: Math.round((Date.now() - R.startedAt)/1000), score: newScore, startScore: R.startScore, fixed, solveSec: R.solveSec};
-  S.daily.log.push(rec);
+  S.daily.log.push(rec); SCRATCH.reset();
   const xp = award('daily' + R.round);
   if (R.round === 1) { const d = S.days[today()] || (S.days[today()] = {unitId: R.unit}); if (!['success','learning_done_check_pending','in_progress'].includes(d.status)) d.status = 'daily_done'; d.daily = (d.daily||0) + 1; }
   else if (S.days[today()]) S.days[today()].daily = (S.days[today()].daily||0) + 1;
@@ -345,6 +348,7 @@ function render(){
   const app = $('app'); $('track').innerHTML = page === 'round' ? trackHTML() : '';
   app.innerHTML = page === 'round' ? roundView() : page === 'result' ? resultView() : page === 'move' ? moveView() : page === 'parent' ? parentView() : homeView();
   drawAnswer();
+  if (window.SCRATCH) SCRATCH.bind();   // ✏️ 연습장 (2026-12-02)
   const nb = $('nextBtn'); if (nb) nb.focus();
 }
 function trackHTML(){
@@ -376,6 +380,7 @@ function roundView(){
   if (R.phase === 'fix') return fixView();
   const it = curItem(), unit = unitOf(it), last = R.idx + 1 === R.items.length;
   return `<div class="card"><div class="qtop"><b>${R.idx + 1}번</b> ${headOf(it)}</div>${stemOf(it)}
+    ${it.kind === 'bank' ? SCRATCH.html(padKey(R.idx), qOf(it).d >= 2 ? '연습장 · 응용은 식을 먼저 써요' : '') : ''}
     <div class="ansbox"><div class="v empty" id="ansv">답을 눌러요</div>${unit ? `<span class="u">${esc(unit)}</span>` : ''}</div><div class="msg" id="msg"></div>
     ${PAD()}
     <div class="submit"><button class="sure" data-c="sure" onclick="pickConf('sure')">😎 확실해요</button><button class="maybe" data-c="maybe" onclick="pickConf('maybe')">🤔 아마도</button></div>
@@ -414,6 +419,7 @@ function fixView(){
   const rt = it.retry, rit = rt;  // 다시 도전 문제
   const unit = unitOf(rit);
   if (R.fstep === 'retry') return `<div class="card"><div class="qtop">${ROLE.retry} <span class="tag o">🔧 ${k}</span></div>${stemOf(rit)}
+    ${rit.kind === 'bank' ? SCRATCH.html(padKey('r' + R.fi)) : ''}
     <div class="ansbox"><div class="v empty" id="ansv">답을 눌러요</div>${unit ? `<span class="u">${esc(unit)}</span>` : ''}</div><div class="msg" id="msg"></div>
     ${PAD()}<div class="submit one"><button class="sure" onclick="checkRetry()">✅ 확인</button></div></div>`;
   return `<div class="card"><div class="qtop">${ROLE.retry}</div>${stemOf(rit)}

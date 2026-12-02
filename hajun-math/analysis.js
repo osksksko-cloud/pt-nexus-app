@@ -53,6 +53,10 @@
     const acc = { basic: pct(tot('basicOk'), sum(perDay, x => x.n.basic)), app: pct(tot('appOk'), sum(perDay, x => x.n.app)), review: pct(tot('reviewFirstOk'), tot('reviewN')),
                   drill: sum(perDay, x => x.n.drill) ? 100 - pct(tot('drillWrong'), sum(perDay, x => x.n.drill)) : null, friday: pct(tot('fridayOk'), sum(perDay, x => x.n.friday)),
                   hintRate: pct(tot('hints'), sum(perDay, x => x.n.basic + x.n.app)) };
+    // ✏️ 연습장: 식을 쓴 문제와 안 쓴 문제의 정답률 (응용·기본·복습의 첫 시도, pad 기록이 있는 것만 · 2026-12-02)
+    const padAtt = att.filter(x => x.pad != null && ['basic', 'app'].includes(x.mode)), padApp = padAtt.filter(x => x.mode === 'app');
+    const pad = padAtt.length ? { n: padAtt.length, wrote: padAtt.filter(x => x.pad).length, rate: pct(padApp.filter(x => x.pad).length, padApp.length), appN: padApp.length,
+                  okWrote: pct(padAtt.filter(x => x.pad && x.ok).length, padAtt.filter(x => x.pad).length), okBlank: pct(padAtt.filter(x => !x.pad && x.ok).length, padAtt.filter(x => !x.pad).length) } : null;
     // 유형(가족)별 틀린 횟수 — 미션·복습·연산 준비 전부 (테스트·금요일 복습 포함)
     const fam = {};
     att.forEach(a => { if (!a.f) return; const q = byId[a.qid], o = fam[a.f] || (fam[a.f] = { f: a.f, u: a.u, skill: q ? q.skill : a.f, unit: (unitById[a.u] || {}).title || a.u, n: 0, wrong: 0, hint: 0, maybe: 0, modes: {} });
@@ -69,7 +73,7 @@
     const openWrong = (S.wrong || []).filter(w => w.repair !== 'success').map(w => { const q = byId[w.qid]; return { f: w.f, u: w.u, date: w.date, skill: q ? q.skill : w.f, unit: (unitById[w.u] || {}).title || w.u, repair: w.repair }; });
     return { days, perDay, activeDays: active.length, courseDays: weekdays.filter(x => x.courseDone).length, minutes: sum(perDay, x => x.minutes), problems: sum(perDay, x => x.total),
              avgMinutes: active.length ? Math.round(sum(active, x => x.minutes) / active.length) : 0, avgProblems: active.length ? Math.round(sum(active, x => x.total) / active.length) : 0,
-             maxMinutes: Math.max(0, ...perDay.map(x => x.minutes)), acc, weak, skills: Object.values(skills), units, openWrong, tests: perDay.flatMap(x => x.tests),
+             maxMinutes: Math.max(0, ...perDay.map(x => x.minutes)), acc, pad, weak, skills: Object.values(skills), units, openWrong, tests: perDay.flatMap(x => x.tests),
              startHours: perDay.map(x => x.startHour).filter(h => h != null), feels: perDay.map(x => x.feel).filter(Boolean) };
   }
 
@@ -104,6 +108,10 @@
       if (cur.acc.app < 50) push('red', `응용 문제 정답률 ${cur.acc.app}%`, '응용은 절반 아래면 문제를 읽고 식을 세우는 단계에서 막히는 거예요.', '응용 5문제 중 틀린 것은 해설의 "풀이 단계"를 소리 내어 읽게 하세요. 식을 먼저 쓰고 계산은 나중에 하는 습관이 핵심이에요.');
       else if (cur.acc.app >= 75) push('green', `응용 문제 정답률 ${cur.acc.app}%`, '사고력 문제도 잘 풀어요.', '단원이 🌳 능숙이 되면 심화 문제가 나와요. 그때 경시 사다리로 넘어갈 수 있어요.');
       else push('yellow', `응용 문제 정답률 ${cur.acc.app}%`, '응용은 60~75%가 알맞은 어려움이에요. 그대로 가면 돼요.', '');
+    }
+    if (cur.pad && cur.pad.appN >= 3) {
+      if (cur.pad.rate < 50) push('yellow', `응용 문제에서 식을 쓴 비율 ${cur.pad.rate}%`, `연습장에 식을 쓴 문제 정답률 ${cur.pad.okWrote ?? '-'}% · 안 쓴 문제 ${cur.pad.okBlank ?? '-'}%.`, '응용은 답보다 식을 먼저 쓰는 게 목표예요. "식만 써도 반은 맞은 거야"라고 말해 주세요.');
+      else push('green', `응용 문제에서 식을 쓴 비율 ${cur.pad.rate}%`, `식을 쓴 문제 정답률 ${cur.pad.okWrote ?? '-'}% · 안 쓴 문제 ${cur.pad.okBlank ?? '-'}%.`, '식 쓰는 습관이 잡히고 있어요. 그대로 가요.');
     }
     if (cur.acc.hintRate >= 30) push('yellow', `힌트 사용 ${cur.acc.hintRate}%`, '힌트를 보고 맞힌 문제는 복습 간격이 늘어나지 않아서 다시 나와요.', '힌트를 보기 전에 1분은 혼자 생각하기로 약속해요.');
     // 5) 약한 유형
@@ -153,6 +161,7 @@
     L.push('');
     L.push(`공부한 날 ${c.activeDays}일 · 평일 코스 완주 ${c.courseDays}일 · 모두 ${c.problems}문제 · 푸는 시간 ${c.minutes}분 (하루 평균 ${c.avgMinutes}분, ${c.avgProblems}문제)`);
     L.push(`정답률 — 연산 ${c.acc.drill ?? '-'}% · 복습 ${c.acc.review ?? '-'}% · 기본 ${c.acc.basic ?? '-'}% · 응용 ${c.acc.app ?? '-'}% · 금요일 복습 ${c.acc.friday ?? '-'}% · 힌트 사용 ${c.acc.hintRate ?? 0}%`);
+    if (c.pad) L.push(`연습장 — 식을 쓴 문제 ${c.pad.wrote}/${c.pad.n} (응용에서 ${c.pad.rate ?? '-'}%) · 쓴 문제 정답률 ${c.pad.okWrote ?? '-'}% · 안 쓴 문제 ${c.pad.okBlank ?? '-'}%`);
     L.push(`복습 상자(간격 1→3→7→14→30일): ${r.boxes.map((n, i) => `${i === 0 ? '새로/틀림' : i + '단계'} ${n}`).join(' · ')} · 오늘 복습할 유형 ${r.due}개`);
     L.push('');
     L.push('## 하루하루');

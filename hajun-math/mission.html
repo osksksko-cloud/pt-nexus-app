@@ -80,6 +80,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
 <script src="reward.js"></script>
 <script src="notify.js"></script>
 <script src="sync.js"></script>
+<script src="scratch.js"></script>
 <script>
 /* ---------------------------------------------------------------
    하준이 수학 탐험 · 오늘의 미션 (설계: 수학/학습설계 정책 v0.3)
@@ -240,6 +241,7 @@ function render(){
   else if (page === 'parent') app.innerHTML = parentView();
   else if (page === 'note') app.innerHTML = noteView();
   drawTimer();
+  if (window.SCRATCH) SCRATCH.bind();   // ✏️ 연습장 (2026-12-02)
   const inp = $('ans'); if (inp) { inp.focus(); inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); (cur.fb ? $('nextBtn') : $('checkBtn'))?.click(); } }); }
   const fr = fracFocus(); if (fr) fr.forEach(el => el.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); (cur && cur.fb ? $('nextBtn') : $('checkBtn'))?.click(); } }));
   if (S._levelUp) { const n = S._levelUp; delete S._levelUp; save(); setTimeout(()=>alert(`🎉 레벨 업! 이제 수학 탐험 레벨 ${n}이에요!`), 200); }
@@ -343,6 +345,11 @@ function fracFocus(){ const fr = ['fw', 'fn', 'fd'].map(id => $(id)).filter(e =>
   (fr.find(e => !e.value) || fr[0]).focus(); return fr; }
 function shInput(v){ const c = sheetCtx(); c.sh.inp[c.hold.idx] = v; cur.msg = ''; const m = $('shmsg'); if (m) m.textContent = ''; const ch = $('chip' + c.hold.idx); if (ch) ch.classList.toggle('filled', !!v.trim()); save(); }
 function shGo(k){ const c = sheetCtx(); if (c.sh.graded || k < 0 || k >= c.list.length) return; c.hold.idx = k; cur.msg = ''; save(); render(); }
+/* ✏️ 연습장 열쇠(문제마다 종이 하나) · 응용 단계에서 식을 안 쓰고 넘기려 하면 한 번만 부드럽게 권한다 (2026-12-02) */
+function padKey(c, q){ return `${c.kind}:${c.kind === 'step' ? c.hold.step : ''}:${q.id}`; }
+function shNext(k){ const c = sheetCtx(), i = c.hold.idx, q = c.list[i];
+  if (c.kind === 'step' && c.hold.step === 'app' && (c.sh.inp[i] || '').trim() && !SCRATCH.wrote(padKey(c, q)) && !c.sh.nudged) { c.sh.nudged = true; cur.msg = '✏️ 식을 먼저 써 볼까? 연습장에 식을 쓰고 답을 내면 실수가 훨씬 줄어요. (그래도 넘어가려면 한 번 더 눌러요)'; save(); render(); return; }
+  shGo(k); }
 function shHint(){ const c = sheetCtx(); c.sh.hint[c.hold.idx] = true; save(); render(); }
 function sheetCard(c){
   const i = c.hold.idx, q = c.list[i], n = c.list.length, last = i === n - 1;
@@ -351,10 +358,11 @@ function sheetCard(c){
   return `<div class="card"><div class="chips">${chips}<span class="muted">번호를 누르면 그 문제로 가서 고칠 수 있어요</span></div>
     <div class="muted">${i + 1} / ${n}${q.skill ? ' · ' + esc(q.skill) : ''}</div>
     <div class="q">${esc(q.stem)}${q.img ? `<img src="${esc(q.img.src)}" alt="${esc(q.img.alt)}">` : ''}</div>
+    ${c.kind === 'step' && c.hold.step === 'arith' ? '' : SCRATCH.html(padKey(c, q), c.kind === 'step' && c.hold.step === 'app' ? '연습장 · 응용은 식을 먼저 써요' : '')}
     <div class="answer">${isFracQ(q) ? fracHTML(c.sh.inp[i] || '', 'sh') : `<input id="ans" value="${esc(c.sh.inp[i] || '')}" placeholder="답 (숫자)" autocomplete="off" oninput="shInput(this.value)">`}${q.a.unit ? `<span class="unit">${esc(q.a.unit)}</span>` : ''}</div>
     <p class="muted" id="shmsg" style="color:var(--red)">${esc(cur.msg || '')}</p>
     ${c.sh.hint[i] && q.hints[1] ? `<div class="hint">💡 ${esc(q.hints[1])}</div>` : ''}
-    <div style="margin-top:12px"><button class="btn ghost" ${i ? '' : 'disabled'} onclick="shGo(${i - 1})">◀ 이전</button>${last ? '' : `<button class="btn" id="checkBtn" onclick="shGo(${i + 1})">다음 ▶</button>`}${c.allowHint && q.hints[1] && !c.sh.hint[i] ? `<button class="btn ghost" onclick="shHint()">힌트 보기</button>` : ''}</div>
+    <div style="margin-top:12px"><button class="btn ghost" ${i ? '' : 'disabled'} onclick="shGo(${i - 1})">◀ 이전</button>${last ? '' : `<button class="btn" id="checkBtn" onclick="shNext(${i + 1})">다음 ▶</button>`}${c.allowHint && q.hints[1] && !c.sh.hint[i] ? `<button class="btn ghost" onclick="shHint()">힌트 보기</button>` : ''}</div>
     <div class="submitbox"><button class="btn ${last ? 'green' : 'ghost'}" onclick="shSubmit()">📝 제출하기 (${n}문제 채점)</button>
       <span class="muted">${blanks ? `아직 빈칸 ${blanks}개 · ` : '모두 풀었어요! 한 번 더 훑어보고 · '}제출 전까지는 언제든 고칠 수 있어요</span></div></div>`;
 }
@@ -368,12 +376,12 @@ function shSubmit(){
   c.sh.graded = c.list.map((q, k) => { const text = (c.sh.inp[k] || '').trim(); return {ok: text ? grade(q, text).ok : false, ans: text}; });
   c.list.forEach((q, k) => {
     const g = c.sh.graded[k], hint = !!c.sh.hint[k];
-    if (c.kind === 'review') { const R = c.hold; R.results[q.id] = g.ok; logAttempt(q, g.ans, g.ok, false, 'saturday');
+    if (c.kind === 'review') { const R = c.hold; R.results[q.id] = g.ok; logAttempt(q, g.ans, g.ok, false, 'saturday', SCRATCH.wrote(padKey(c, q)));
       const w = S.wrong.find(x => x.qid === q.id); if (w) { w.satTries = (w.satTries || 0) + 1; if (g.ok) { w.sat = 'done'; w.satDate = today(); } } return; }
-    if (c.kind === 'test') { S.seen[q.id] = true; logAttempt(q, g.ans, g.ok, false, 'test'); if (!g.ok) addWrong(q, g.ans); return; }
+    if (c.kind === 'test') { S.seen[q.id] = true; logAttempt(q, g.ans, g.ok, false, 'test', SCRATCH.wrote(padKey(c, q))); if (!g.ok) addWrong(q, g.ans); return; }
     const A = c.hold;
     if (q.arith) { if (!g.ok) A.arithWrong = (A.arithWrong || 0) + 1; return; }
-    S.seen[q.id] = true; logAttempt(q, g.ans, g.ok, hint, A.step); A.res[q.id] = {ok: g.ok, hint};
+    S.seen[q.id] = true; logAttempt(q, g.ans, g.ok, hint, A.step, SCRATCH.wrote(padKey(c, q))); A.res[q.id] = {ok: g.ok, hint};
     if (!g.ok) addWrong(q, g.ans);
   });
   // 제출 직후 칭찬·조언 재료 (같은 종류의 지난 제출과 비교)
@@ -405,9 +413,9 @@ function finishStep(step){
   if (keyMap[step]) award(keyMap[step]);
   const order = STEP_ORDER; let next = order[order.indexOf(step)+1];
   if (next === 'repair') { buildRepairs(A); if (!A.repairs.some(r => r.status !== 'success' && r.status !== 'pending')) next = 'reflect'; }
-  A.step = next; A.idx = 0; cur = {input:'', fb:null, hint:false}; save(); render(); window.scrollTo(0,0);
+  A.step = next; A.idx = 0; cur = {input:'', fb:null, hint:false}; SCRATCH.reset(); save(); render(); window.scrollTo(0,0);
 }
-function logAttempt(q, ans, ok, hint, mode){ S.attempts.push({qid:q.id, v:q.v, f:q.f, u:q.u, date:today(), at:new Date().toISOString(), ans:String(ans), ok, hint:!!hint, mode}); }
+function logAttempt(q, ans, ok, hint, mode, pad){ const a = {qid:q.id, v:q.v, f:q.f, u:q.u, date:today(), at:new Date().toISOString(), ans:String(ans), ok, hint:!!hint, mode}; if (pad != null) a.pad = !!pad; S.attempts.push(a); }   // pad: 연습장에 식을 썼는지 (2026-12-02)
 function addWrong(q, ans){
   const old = S.wrong.find(w => w.qid === q.id);
   if (old) { if (old.repair === 'success' && old.sat === 'done') Object.assign(old, {date: today(), repair: 'todo', sat: 'todo', parentSeen: false, parentSeenDate: null, ans: ans == null ? '' : String(ans)}); return; }   // 같은 문제는 한 번만 · 졸업했던 문제를 다시 틀리면 다시 복습 대상으로
@@ -440,6 +448,7 @@ function questionCardRepair(q){
     fbHtml += `<button class="btn" id="nextBtn" onclick="nextRepair()">다음 →</button>`;
   }
   return `<div class="card"><div class="q">${esc(q.stem)}${q.img?`<img src="${esc(q.img.src)}" alt="${esc(q.img.alt)}">`:''}</div>
+    ${fb ? '' : SCRATCH.html('rep:' + q.id)}
     <div class="answer">${isFracQ(q) ? fracHTML(cur.input, 'cur', !!fb) : `<input id="ans" ${fb?'disabled':''} value="${esc(cur.input)}" placeholder="답" autocomplete="off" oninput="cur.input=this.value">`}${q.a.unit?`<span class="unit">${esc(q.a.unit)}</span>`:''}</div>
     ${cur.msg?`<p class="muted" style="color:var(--red)">${esc(cur.msg)}</p>`:''}
     ${fb ? '' : `<div style="margin-top:12px"><button class="btn" id="checkBtn" onclick="checkRepair()">정답 확인</button></div>`}${fbHtml}</div>`;
@@ -447,7 +456,7 @@ function questionCardRepair(q){
 function checkRepair(){
   const A = S.active, r = A.repairs.find(x => x.status === 'todo'), q = byId[r.cur], g = grade(q, cur.input);
   if (g.empty || g.retry) { cur.msg = g.msg; render(); return; }
-  cur.msg = ''; cur.fb = g; S.seen[q.id] = true; logAttempt(q, cur.input, g.ok, false, 'repair');
+  cur.msg = ''; cur.fb = g; S.seen[q.id] = true; logAttempt(q, cur.input, g.ok, false, 'repair', SCRATCH.wrote('rep:' + q.id));
   r.tries.push({qid:q.id, ok:g.ok});
   save(); render();
 }
