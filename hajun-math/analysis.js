@@ -57,6 +57,10 @@
     const padAtt = att.filter(x => x.pad != null && ['basic', 'app'].includes(x.mode)), padApp = padAtt.filter(x => x.mode === 'app');
     const pad = padAtt.length ? { n: padAtt.length, wrote: padAtt.filter(x => x.pad).length, rate: pct(padApp.filter(x => x.pad).length, padApp.length), appN: padApp.length,
                   okWrote: pct(padAtt.filter(x => x.pad && x.ok).length, padAtt.filter(x => x.pad).length), okBlank: pct(padAtt.filter(x => !x.pad && x.ok).length, padAtt.filter(x => !x.pad).length) } : null;
+    // 😀😐😣 활동별 기분 (연산 판·복습 판은 2026-12-03부터, 미션은 돌아보기) — 어느 활동에서 기분이 떨어지는지
+    const cnt = list => { const o = { '😀': 0, '😐': 0, '😣': 0, n: 0 }; list.forEach(f => { if (!f) return; const k = /😣|😫|😞/.test(f) ? '😣' : /😐|🙂/.test(f) ? '😐' : '😀'; o[k]++; o.n++; }); return o; };
+    const moods = { drill: cnt(drillLog.map(r => r.feel)), review: cnt(dailyLog.map(r => r.feel)), mission: cnt(perDay.map(x => x.feel)),
+                    drillBad: drillLog.filter(r => r.feel && /😣|😫|😞/.test(r.feel)).map(r => ({ date: r.date, skill: (P.DRILL.skills.find(k => k.id === r.skill) || {}).name || r.skill, wrong: r.wrong || 0, n: r.n || 0 })) };
     // 유형(가족)별 틀린 횟수 — 미션·복습·연산 준비 전부 (테스트·금요일 복습 포함)
     const fam = {};
     att.forEach(a => { if (!a.f) return; const q = byId[a.qid], o = fam[a.f] || (fam[a.f] = { f: a.f, u: a.u, skill: q ? q.skill : a.f, unit: (unitById[a.u] || {}).title || a.u, n: 0, wrong: 0, hint: 0, maybe: 0, modes: {} });
@@ -73,7 +77,7 @@
     const openWrong = (S.wrong || []).filter(w => w.repair !== 'success').map(w => { const q = byId[w.qid]; return { f: w.f, u: w.u, date: w.date, skill: q ? q.skill : w.f, unit: (unitById[w.u] || {}).title || w.u, repair: w.repair }; });
     return { days, perDay, activeDays: active.length, courseDays: weekdays.filter(x => x.courseDone).length, minutes: sum(perDay, x => x.minutes), problems: sum(perDay, x => x.total),
              avgMinutes: active.length ? Math.round(sum(active, x => x.minutes) / active.length) : 0, avgProblems: active.length ? Math.round(sum(active, x => x.total) / active.length) : 0,
-             maxMinutes: Math.max(0, ...perDay.map(x => x.minutes)), acc, pad, weak, skills: Object.values(skills), units, openWrong, tests: perDay.flatMap(x => x.tests),
+             maxMinutes: Math.max(0, ...perDay.map(x => x.minutes)), acc, pad, moods, weak, skills: Object.values(skills), units, openWrong, tests: perDay.flatMap(x => x.tests),
              startHours: perDay.map(x => x.startHour).filter(h => h != null), feels: perDay.map(x => x.feel).filter(Boolean) };
   }
 
@@ -139,6 +143,12 @@
       else if (spread >= 5) push('yellow', `시작 시각이 ${sorted[0]}시~${sorted[sorted.length - 1]}시로 들쭉날쭉해요`, '정해진 시각이 있으면 "해야 하나?" 고민하는 힘이 안 들어요.', '매일 같은 시각(예: 저녁 7시 반)에 시작하기로 해 보세요.');
       else push('green', `보통 ${med}시쯤 시작해요`, '시작 시각이 일정해요.', ''); }
     // 10) 느낌
+    if (cur.moods) { const m = cur.moods;
+      if (m.drill['😣'] >= 2) push('red', `연산 뒤 😣 ${m.drill['😣']}번`, '연산 한 판이 끝날 때 기분이 😣인 날이 여러 번이에요: ' + m.drillBad.map(x => `${x.date.slice(5)} ${x.skill}(${x.wrong}/${x.n} 틀림)`).join(', '), '그 연산은 판을 줄이거나(설정 rounds) 잠시 다른 연산으로 바꿔 주세요. 틀림이 쌓이기 전에 끊는 게 먼저예요.');
+      else if (m.drill['😣'] === 1) push('yellow', '연산 뒤 😣 1번', m.drillBad.map(x => `${x.date.slice(5)} ${x.skill}(${x.wrong}/${x.n} 틀림)`).join(', '), '한 번은 지켜봐요. 다음 주에도 같은 연산이면 바꿔요.');
+      if (m.review['😣'] >= 2) push('yellow', `복습 뒤 😣 ${m.review['😣']}번`, '복습 판 뒤 기분이 😣인 날이 여러 번이에요.', '복습 한 판 문제 수(설정 daily.perRound)를 잠시 줄여요.');
+      const okN = m.drill['😀'] + m.review['😀'] + m.mission['😀'], allN = m.drill.n + m.review.n + m.mission.n;
+      if (allN >= 4 && okN === allN) push('green', `기분 체크 ${allN}번 모두 😀`, '연산·복습·미션 끝에 전부 😀를 골랐어요.', ''); }
     if (cur.feels.length) { const bad = cur.feels.filter(f => /힘|어려|싫|짜증|hard|bad|😫|😣|😞/.test(String(f))).length;
       if (bad >= 2) push('yellow', `"힘들었다"고 적은 날 ${bad}일`, '돌아보기에서 힘들다고 표시한 날이 여러 날이에요.', '어떤 단계가 힘들었는지 물어보고, 그 단계만 하루 줄여도 괜찮아요.'); }
     return out.sort((a, b) => ({ red: 0, yellow: 1, green: 2 })[a.level] - ({ red: 0, yellow: 1, green: 2 })[b.level]);
@@ -161,6 +171,7 @@
     L.push('');
     L.push(`공부한 날 ${c.activeDays}일 · 평일 코스 완주 ${c.courseDays}일 · 모두 ${c.problems}문제 · 푸는 시간 ${c.minutes}분 (하루 평균 ${c.avgMinutes}분, ${c.avgProblems}문제)`);
     L.push(`정답률 — 연산 ${c.acc.drill ?? '-'}% · 복습 ${c.acc.review ?? '-'}% · 기본 ${c.acc.basic ?? '-'}% · 응용 ${c.acc.app ?? '-'}% · 금요일 복습 ${c.acc.friday ?? '-'}% · 힌트 사용 ${c.acc.hintRate ?? 0}%`);
+    if (c.moods) { const m = c.moods, f = o => o.n ? `😀${o['😀']} 😐${o['😐']} 😣${o['😣']}` : '기록 없음'; L.push(`기분 — 연산 ${f(m.drill)} · 복습 ${f(m.review)} · 미션 ${f(m.mission)}`); }
     if (c.pad) L.push(`연습장 — 식을 쓴 문제 ${c.pad.wrote}/${c.pad.n} (응용에서 ${c.pad.rate ?? '-'}%) · 쓴 문제 정답률 ${c.pad.okWrote ?? '-'}% · 안 쓴 문제 ${c.pad.okBlank ?? '-'}%`);
     L.push(`복습 상자(간격 1→3→7→14→30일): ${r.boxes.map((n, i) => `${i === 0 ? '새로/틀림' : i + '단계'} ${n}`).join(' · ')} · 오늘 복습할 유형 ${r.due}개`);
     L.push('');

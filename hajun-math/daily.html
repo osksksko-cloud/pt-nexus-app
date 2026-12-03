@@ -90,6 +90,7 @@ h2{font-size:21px;margin:0 0 10px}h3{font-size:18px;margin:0 0 8px}
 .stars{font-size:52px;text-align:center;letter-spacing:4px}
 .pop{animation:pop .5s ease}@keyframes pop{0%{transform:scale(.8)}60%{transform:scale(1.08)}100%{transform:scale(1)}}
 .boom{font-size:22px;font-weight:900;text-align:center;color:var(--orange)}
+.feelrow{display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap;margin-top:10px}.feelrow button{border:2px solid var(--line);background:#fff;border-radius:14px;padding:8px 14px;font-size:26px;cursor:pointer;font-family:inherit}.feelrow button.sel{border-color:var(--blue);background:#eef3ff}.feelrow .lab{font-size:15px;color:var(--sub);width:100%;text-align:center}
 .move{text-align:center}.move .e{font-size:90px}.move .t{font-size:60px;font-weight:900;color:var(--orange)}
 .setrow{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0 12px}
 .setrow input[type=text],.setrow input[type=number]{font-size:17px;padding:8px 10px;border:2px solid var(--line);border-radius:10px}
@@ -427,6 +428,7 @@ function fixView(){
       : `<div class="fb no"><div style="font-size:20px;font-weight:900">아직 헷갈리는구나! 괜찮아요</div><p style="margin:6px 0">내 답 <b>${esc(rt.ans)}</b> → 정답 <b>${ansText(rit)}</b>${WHY[rt.why] || ''}</p>${stepsOf(rit)}<p class="muted" style="margin:6px 0 0">이 유형은 다음 판 맨 앞에서 한 번 더 만나요.</p></div>`}
     <button class="btn big green" id="nextBtn" onclick="nextFix()" style="margin-top:10px">${R.fi + 1 < R.fixQ.length ? '다음 고치기 →' : '결과 보기 →'}</button></div>`;
 }
+function setFeel(e){ if (!R || !R.result) return; R.result.rec.feel = e; save(); document.querySelectorAll('.feelrow button').forEach(b => b.classList.toggle('sel', b.textContent === e)); }   // 복습 한 판 끝 기분 (2026-12-03) → daily.log[].feel
 function gaugeHTML(label, was, now){
   const d = now - was;
   return `<div class="gauge"><div class="top"><span><b>${label}</b></span><span><span class="num">${now}</span><span class="muted"> / 100</span> ${d > 0 ? `<span class="delta pop">▲ ${d}</span>` : d < 0 ? `<span class="muted">▼ ${-d}</span>` : ''}</span></div>
@@ -442,7 +444,8 @@ function resultView(){
   if (rec.sureWrong) cards.push(`<p class="muted" style="text-align:center">😮 '확실해요'였는데 틀린 문제 ${rec.sureWrong}개 — 내기 전에 한 번 더 보면 별이 늘어요!</p>`);
   return `<div class="card" style="text-align:center"><div class="muted">${rec.round}판 결과</div>
       <div class="stars pop">${'⭐'.repeat(rec.stars)}<span style="opacity:.2">${'⭐'.repeat(3 - rec.stars)}</span></div>
-      <h2 style="margin:4px 0">${msg}</h2><div class="muted">첫 번에 정답 ${rec.firstOk} / ${rec.n} · ${Math.floor(rec.sec/60)}분 ${rec.sec%60}초${xp ? ` · +${xp} XP` : ''}</div>${cards.join('')}</div>
+      <h2 style="margin:4px 0">${msg}</h2><div class="muted">첫 번에 정답 ${rec.firstOk} / ${rec.n} · ${Math.floor(rec.sec/60)}분 ${rec.sec%60}초${xp ? ` · +${xp} XP` : ''}</div>${cards.join('')}
+      <div class="feelrow"><span class="lab">지금 기분은?</span>${['😀','😐','😣'].map(e => `<button class="${rec.feel === e ? 'sel' : ''}" onclick="setFeel('${e}')">${e}</button>`).join('')}</div></div>
     <div class="card"><h3>📈 실력 게이지</h3>${gaugeHTML(`${u.g}-${u.s} ${esc(u.title)}`, rec.startScore, rec.score)}</div>
     <div class="card" style="text-align:center">
       ${P.courseBanner(S, D)}

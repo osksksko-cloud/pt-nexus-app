@@ -113,7 +113,7 @@ function weekCard(){
       <div class="kpi"><span>공부한 날 · 코스 완주</span><b>${c.activeDays}일 · ${c.courseDays}일</b><span>평일 코스(연산·복습·미션) 모두 끝낸 날</span></div>
       <div class="kpi"><span>푸는 시간</span><b>${c.minutes}분</b><span>하루 평균 ${c.avgMinutes}분 · 가장 긴 날 ${c.maxMinutes}분</span></div>
       <div class="kpi"><span>푼 문제</span><b>${c.problems}개</b><span>하루 평균 ${c.avgProblems}개 (계획 약 ${r.plan.drill + r.plan.review + r.plan.basic + r.plan.app}개)</span></div>
-      <div class="kpi"><span>정답률 기본 · 응용</span><b>${acc(c.acc.basic)} · ${acc(c.acc.app)}</b><span>연산 ${acc(c.acc.drill)} · 복습 ${acc(c.acc.review)} · 힌트 ${c.acc.hintRate || 0}%${c.pad ? ` · ✏️ 식 씀 ${c.pad.wrote}/${c.pad.n}` : ''}</span></div>
+      <div class="kpi"><span>정답률 기본 · 응용</span><b>${acc(c.acc.basic)} · ${acc(c.acc.app)}</b><span>연산 ${acc(c.acc.drill)} · 복습 ${acc(c.acc.review)} · 힌트 ${c.acc.hintRate || 0}%${c.pad ? ` · ✏️ 식 씀 ${c.pad.wrote}/${c.pad.n}` : ''}${c.moods && (c.moods.drill.n || c.moods.review.n) ? ` · 기분 연산 😣${c.moods.drill['😣']}/${c.moods.drill.n} 복습 😣${c.moods.review['😣']}/${c.moods.review.n}` : ''}</span></div>
     </div>
     <h3 style="margin:14px 0 6px">🧭 다음 주 방향</h3>${dirs || '<p class="muted">기록이 없어요.</p>'}
     <details style="margin-top:10px"><summary style="cursor:pointer;color:var(--blue)">📅 하루하루 · 틀린 유형 · 연산 실수 자세히</summary>

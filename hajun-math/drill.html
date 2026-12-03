@@ -60,6 +60,8 @@ h2{font-size:20px;margin:0 0 10px}h3{font-size:17px;margin:0 0 8px}
 .res{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center;margin:12px 0}
 .res div{background:#f7f8fb;border-radius:12px;padding:10px 4px;font-size:13px;color:var(--sub)}.res b{display:block;font-size:22px;color:var(--ink)}
 .lesson{border-radius:14px;padding:14px;margin-top:8px;font-size:16px}
+.how{background:#eef3ff;border:1px solid #c9d6f5;border-radius:14px;padding:14px;margin-top:10px;text-align:left}.how ol{margin:8px 0 0;padding-left:22px}.how li{margin:4px 0}.how .ex{font-size:20px;margin:8px 0 2px}
+.feelrow{display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap;margin-top:10px}.feelrow button{border:2px solid var(--line);background:#fff;border-radius:14px;padding:8px 14px;font-size:26px;cursor:pointer;font-family:inherit}.feelrow button.sel{border-color:var(--blue);background:#eef3ff}.feelrow .lab{font-size:15px;color:var(--sub);width:100%;text-align:center}
 .lesson.good{background:#e6f7ee;border:1px solid #bfe8d2}.lesson.warn{background:#fff4d9;border:1px solid #f4dfa4}
 table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px solid var(--line);padding:6px 4px;text-align:left;vertical-align:middle}
 .rule li{margin:3px 0}
@@ -116,20 +118,20 @@ const $ = id => document.getElementById(id);
 const mmss = s => { s = Math.max(0, Math.round(s)); return Math.floor(s/60) + ':' + String(s%60).padStart(2,'0'); };
 const skillById = Object.fromEntries(P.DRILL.skills.map(k => [k.id, k]));
 
-const { GEN, makeSet, readAnswer, judge, F, showFrac, textFrac } = window.ARITH;
+const { GEN, makeSet, readAnswer, judge, F, showFrac, textFrac, explain, HOW } = window.ARITH;
 
 /* ---------- 타이머 ---------- */
 let R = null, tick = null, grade = P.dailyGrade(S);   // 매일 학습·미션과 같은 학년
-function elapsed(){ if (!R || !R.startAt) return 0; const now = R.endAt || R.pauseAt || Date.now(); return (now - R.startAt - R.pausedMs) / 1000; }
+function elapsed(){ if (!R || !R.startAt) return 0; const now = R.endAt || R.pauseAt || R.howAt || Date.now(); return (now - R.startAt - R.pausedMs) / 1000; }   // howAt: 방법 카드 보는 동안 멈춤
 function drawTimer(){
-  const bar = $('tbar'); const on = R && ['count','solve','fix'].includes(R.phase);
+  const bar = $('tbar'); const on = R && ['count','solve','fix','how'].includes(R.phase);
   bar.style.display = on ? 'flex' : 'none'; if (!on) return;
   $('tclock').textContent = mmss(elapsed());                       // 시계는 기록만 잰다 (제한 시간 없음)
   const done = R.phase === 'fix' ? R.items.length : R.idx;
   $('tfill').style.width = (R.phase === 'count' ? 0 : done / R.items.length * 100) + '%';   // 막대 = 푼 문제 수
-  $('tlab').textContent = R.phase === 'fix' ? '✏️ 고치는 중 · 천천히 정확하게' : '⏱ 내 기록 재는 중 · 서두르지 말고 정확하게!';
+  $('tlab').textContent = R.phase === 'fix' ? '✏️ 고치는 중 · 천천히 정확하게' : R.phase === 'how' ? '📖 방법 보는 중 · 시계는 멈춰 있어요' : '⏱ 내 기록 재는 중 · 서두르지 말고 정확하게!';
   $('tcnt').textContent = R.phase === 'fix' ? `고치기 ${R.fixIdx+1}/${R.fix.length}` : R.phase === 'solve' ? `${R.idx+1} / ${R.items.length}` : '';
-  $('tpause').textContent = R.pauseAt ? '▶' : '⏸'; $('tpause').style.display = R.phase === 'count' ? 'none' : '';
+  $('tpause').textContent = R.pauseAt ? '▶' : '⏸'; $('tpause').style.display = R.phase === 'count' || R.phase === 'how' ? 'none' : '';
 }
 function startTick(){ stopTick(); tick = setInterval(drawTimer, 250); }
 function stopTick(){ if (tick) clearInterval(tick); tick = null; }
@@ -157,12 +159,16 @@ function submit(){
     R.firstSec = elapsed();
     R.fix = R.items.map((x, i) => x.ok1 ? -1 : i).filter(i => i >= 0);
     if (!R.fix.length) return finish();
-    R.phase = 'fix'; R.fixIdx = 0; render(); return;
+    R.fixIdx = 0;
+    if (R.fix.length >= 2 && HOW[R.skill]) { R.phase = 'how'; R.howAt = Date.now(); render(); window.scrollTo(0,0); return; }   // 📖 연달아 틀리면 고치기 전에 방법 한 번 (2026-12-03, 시계 멈춤)
+    R.phase = 'fix'; render(); return;
   }
   it.a2 = R.input.trim(); it.ok2 = j.ok; R.input = ''; R.fr = null;
   if (!j.ok) { R.reveal = it; render(); return; }      // 고치기에서도 틀리면 정답을 보여 주고 넘어감
   nextFix();
 }
+function leaveHow(){ if (!R || R.phase !== 'how') return; R.pausedMs += Date.now() - R.howAt; R.howAt = null; R.phase = 'fix'; render(); window.scrollTo(0,0); }
+function howCard(h, title){ return `<div class="how"><b>${title || '📖 방법'}</b><div style="margin-top:6px">${h.rule}</div><div class="ex">예) ${h.ex.html} = ?</div><ol>${h.ex.steps.map(s => `<li>${s}</li>`).join('')}</ol></div>`; }
 function nextFix(){ if (R.fixIdx + 1 < R.fix.length) { R.fixIdx++; render(); return; } finish(); }
 function finish(){
   R.endAt = Date.now(); const sec = Math.round(elapsed()); stopTick();
@@ -182,6 +188,7 @@ function finish(){
   const doneToday = S.drill.log.filter(r => r.date === today()).length, need = P.rounds(S) * P.lessonNo(S);
   if (window.RW) RW.celebrate(S, D, 'drill', {wrong, xp, perfect: wrong === 0, record: wrong === 0 && isFinite(prevBest) && sec < prevBest, mastered: R.justDone, left: Math.max(0, need - doneToday)}, save);
 }
+function setFeel(e){ if (!R || !R.rec) return; R.rec.feel = e; save(); document.querySelectorAll('.feelrow button').forEach(b => b.classList.toggle('sel', b.textContent === e)); }   // 연산 한 판 끝 기분 (2026-12-03) → drill.log[].feel
 function quit(){ if (R && ['solve','fix'].includes(R.phase) && !confirm('훈련을 그만둘까요? 이번 기록은 저장되지 않아요.')) return; stopTick(); R = null; render(); }
 
 /* ---------- 화면 ---------- */
@@ -190,20 +197,22 @@ function render(){
   const app = $('app');
   if (!R) app.innerHTML = home();
   else if (R.phase === 'count') app.innerHTML = `<div class="card"><div class="muted" style="text-align:center">${esc(skillById[R.skill].name)} · ${R.items.length}문제 · 시간 제한 없음</div><div class="count">${R.count}</div><p class="tip">내 기록을 재요. <b>정확하게</b> 풀면 기록이 저절로 빨라져요! (실수 0일 때만 기록 인정)</p></div>`;
+  else if (R.phase === 'how') app.innerHTML = `<div class="card"><div class="fixnote">✋ <b>잠깐!</b> 첫 판에서 ${R.fix.length}문제가 틀렸어요. 고치기 전에 방법을 한 번만 보고 가요. (시계는 멈춰 있어요)</div>${howCard(HOW[R.skill])}<div style="text-align:center;margin-top:14px"><button class="btn" id="howNext" onclick="leaveHow()">알겠어요, 고치러 가기 →</button></div></div>`;
   else if (R.phase === 'solve' || R.phase === 'fix') app.innerHTML = solveView();
   else app.innerHTML = resultView();
   const inp = $('ans');
   if (inp) { inp.focus(); inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }); }
   const fr = ['fw', 'fn', 'fd'].map(id => $(id)).filter(Boolean);
   if (fr.length) { (fr.find(e => !e.value) || fr[0]).focus(); fr.forEach(e => e.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); submit(); } })); }
-  const nb = $('revealNext'); if (nb) nb.focus();
+  const nb = $('revealNext') || $('howNext'); if (nb) nb.focus();
 }
 function solveView(){
   if (R.pauseAt) return `<div class="card pausebox"><div style="font-size:50px">⏸</div><h2>잠깐 멈춤</h2><p class="muted">문제는 숨겨 두었어요. 준비되면 계속해요.</p><button class="btn" onclick="togglePause()">▶ 계속하기</button> <button class="btn ghost" onclick="quit()">그만하기</button></div>`;
   const fix = R.phase === 'fix', it = fix ? R.items[R.fix[R.fixIdx]] : R.items[R.idx], p = it.p;
   const head = fix ? `<div class="fixnote">✏️ <b>고치기</b> — 첫 판에서 틀린 ${R.fix.length}문제예요. 천천히 다시 계산해 보세요. (시계는 계속 가요)<br><span class="muted">처음 쓴 답: ${esc(it.a1)}${it.why==='약분 안 함'?' · 값은 맞았는데 약분을 안 했어요':it.why==='분수로'?' · 분수로 써야 해요':''}</span></div>` : '';
   if (R.reveal) return `<div class="card">${head}<div class="prob ${p.small?'small':''}">${p.html} = ?</div>
-    <div class="reveal">❌ 정답은 <b style="font-size:24px">${showFrac(p.ans)}${p.unit||''}</b> 이에요. 어디서 달라졌는지 종이에서 찾아 보세요.</div>
+    <div class="reveal">❌ 정답은 <b style="font-size:24px">${showFrac(p.ans)}${p.unit||''}</b> 이에요.${explain(p) ? ' 이렇게 풀어요 👇' : ' 어디서 달라졌는지 종이에서 찾아 보세요.'}</div>
+    ${explain(p) ? `<div class="how"><b>📖 이 문제 풀이</b><ol>${explain(p).map(s => `<li>${s}</li>`).join('')}</ol></div>` : ''}
     <div style="text-align:center;margin-top:12px"><button class="btn" id="revealNext" onclick="submit()">다음 →</button></div></div>`;
   const im = p.kind === 'int' ? 'numeric' : (p.kind === 'dec' ? 'decimal' : 'text');
   return `<div class="card">${head}<div class="prob ${p.small?'small':''}">${p.html} = ?</div>
@@ -257,7 +266,8 @@ function resultView(){
     ${P.feedbackHTML({n: r.n, ok: r.n - r.wrong, sec: r.first, prev: b.log.map(x => ({n: x.n, ok: x.n - x.wrong, sec: x.first || x.sec})), reduce: r.miss.filter(m => m.why === '약분 안 함').length})}
     ${streak >= 2 ? `<p class="tip">🔥 실수 0 <b>${streak}세트 연속</b>!</p>` : ''}${lesson}
     ${R.justDone ? `<div class="lesson good" style="margin-top:8px">🎉 <b>익힘 완료!</b> 실수 0을 서로 다른 ${P.DRILL.passDays}일 해냈어요. 이제 가끔 기록 깨기만 해요.</div>` : ''}
-    ${R.xp ? `<p class="muted" style="text-align:center">+${R.xp} XP (오늘 첫 연산 훈련)</p>` : ''}</div>
+    ${R.xp ? `<p class="muted" style="text-align:center">+${R.xp} XP (오늘 첫 연산 훈련)</p>` : ''}
+    <div class="feelrow"><span class="lab">지금 기분은?</span>${['😀','😐','😣'].map(e => `<button class="${r.feel === e ? 'sel' : ''}" onclick="setFeel('${e}')">${e}</button>`).join('')}</div></div>
     ${lv.log.length >= 2 ? `<div class="card"><h3>📈 내 기록 변화</h3>${growth}${chartHTML(lv.log, r.at)}</div>` : ''}
     ${miss ? `<div class="card">${miss}</div>` : ''}
     <div class="card" style="text-align:center">${P.courseBanner(S, D)}<button class="btn ghost" onclick="start('${r.skill}')">한 번 더 (기록 깨기)</button><button class="btn ghost" onclick="R=null;render()">다른 훈련 고르기</button></div>`;
