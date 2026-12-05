@@ -23,10 +23,11 @@
   const keyFrom = t => { t = String(t || '').trim(); const m = t.match(/[#&]k=([A-Za-z0-9_-]{43})(?=&|$)/); return m ? m[1] : (KEY_RE.test(t) ? t : null); };
 
   // 1) 주소의 #k=열쇠 (시험용으로 &s=코드 도 받음)
-  let just = false;
+  let just = false, memKey = null, memOnly = false;            // 저장이 막힌 브라우저에서는 이번 실행 동안만 메모리에 들고 감
   const hk = keyFrom(location.hash), hs = (location.hash.match(/[#&]s=(yuim-[A-Za-z0-9_-]{20,40})(?=&|$)/) || [])[1];
   if (hk) {
-    if (set(KK, hk)) just = true;
+    just = true;
+    if (!set(KK, hk)) { memKey = hk; memOnly = true; }
     if (hs) set(SK, hs); else del(SK);
     history.replaceState(null, '', location.pathname + location.search);
   }
@@ -44,7 +45,9 @@
     document.getElementById('keyGo').onclick = () => {
       const k = keyFrom(document.getElementById('keyIn').value);
       if (!k) { document.getElementById('keyErr').textContent = '연결 링크 전체를 붙여 넣었는지 확인해 주세요.'; return; }
-      set(KK, k); del(SK); location.reload();
+      del(SK); just = true;
+      if (set(KK, k)) { memKey = null; memOnly = false; } else { memKey = k; memOnly = true; }
+      start().catch(e => fail((e && e.message) || String(e)));
     };
   }
   function fail(msg) {
@@ -58,8 +61,8 @@
   });
 
   async function start() {
-    const k = get(KK);
-    if (k && !KEY_RE.test(k)) { del(KK); return lock('저장된 열쇠의 형식이 맞지 않아요. 연결 링크를 다시 열어 주세요.'); }
+    const k = memKey || get(KK);
+    if (k && !KEY_RE.test(k)) { del(KK); memKey = null; return lock('저장된 열쇠의 형식이 맞지 않아요. 연결 링크를 다시 열어 주세요.'); }
     const hasCrypto = !!(window.crypto && crypto.subtle);
     if (!window.YDB) {                                       // 인터넷 배포판: 잠긴 데이터를 열쇠로 풀기
       if (!k) return lock();
@@ -78,7 +81,7 @@
           buf = await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
         } else buf = await dec('data/questions.bin');
       } catch (e) {
-        if (e && e.name === 'OperationError') { del(KK); del(SK); return lock('열쇠가 맞지 않아요. 연결 링크를 다시 확인해 주세요.'); }
+        if (e && e.name === 'OperationError') { del(KK); del(SK); memKey = null; return lock('열쇠가 맞지 않아요. 연결 링크를 다시 확인해 주세요.'); }
         throw e;
       }
       window.YDB = JSON.parse(new TextDecoder().decode(buf));
@@ -88,7 +91,7 @@
       const custom = get(SK);
       const code = custom && CODE_RE.test(custom) ? custom
         : 'yuim-' + b64u(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('yuim-sync:' + k))).slice(0, 24);
-      window.YSYNC = Object.assign({ code, key: k, link: HOME + '#k=' + k, just, custom: !!(custom && CODE_RE.test(custom)) }, SUPA);
+      window.YSYNC = Object.assign({ code, key: k, link: HOME + '#k=' + k, just, memOnly, custom: !!(custom && CODE_RE.test(custom)) }, SUPA);
     }
     await loadScript('app.js');
   }

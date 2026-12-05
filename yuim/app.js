@@ -27,8 +27,10 @@ const fmt = n => (Math.round(n * 10) / 10).toString();
 const aName = c => (AR[c] ? AR[c].s : c);
 const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
-const DEF = () => ({ v: 1, goal: 4, examDate: '2027-11-06', old: false, theme: '', hideT: false, setAt: 0, ep: 0,
-  log: {}, sr: {}, dd: {}, notes: {}, notesT: {}, edits: {}, editsT: {}, marks: {}, marksT: {}, exams: [], today: null, cur: null, clz: {} });
+const SETD = { goal: 4, examDate: '2027-11-06', old: false, hideT: false };       // 기기끼리 합치는 설정과 기본값
+const DEF = () => ({ v: 1, goal: 4, examDate: '2027-11-06', old: false, theme: '', hideT: false, setT: {}, ep: 0,
+  log: {}, sr: {}, dd: {}, notes: {}, notesT: {}, edits: {}, editsT: {}, marks: {}, marksT: {}, exams: [], today: null, cur: null, czd: {} });
+const tnow = prev => Math.max(Date.now(), (prev || 0) + 1);   // 바뀐 시각: 기기 시계가 늦어도 이전 값보다는 항상 뒤
 // 저장된 기록·가져온 백업의 모양을 하나하나 검사한다. 잘못된 값은 버리고 기본값으로 채워서,
 // 손상되거나 조작된 파일 때문에 화면이 깨지거나 엉뚱한 코드가 끼어드는 일을 막는다.
 const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -52,7 +54,9 @@ function sanitize(d) {
   const o = DEF(); if (!isObj(d)) return o;
   o.goal = [2, 4, 6, 8].includes(d.goal) ? d.goal : 4;
   o.examDate = typeof d.examDate === 'string' && DAY.test(d.examDate) ? d.examDate : o.examDate;
-  o.old = d.old === true; o.hideT = d.hideT === true; o.setAt = nn(d.setAt) || 0; o.ep = nn(d.ep) || 0;
+  o.old = d.old === true; o.hideT = d.hideT === true; o.ep = nn(d.ep) || 0;
+  o.setT = omap(d.setT, (v, k) => k in SETD ? nn(v) : undefined);
+  if (nn(d.setAt)) for (const k in SETD) if (!o.setT[k]) o.setT[k] = d.setAt;          // 예전 형식(설정 전체에 시각 하나)
   o.theme = ['', 'light', 'dark'].includes(d.theme) ? d.theme : '';
   o.log = omap(d.log, L => Array.isArray(L) ? L.filter(isObj).slice(-6).map(x => { const e = { t: nn(x.t) || 0, s: omap(x.s, nn), c: str(x.c, '') }; if (isObj(x.a)) e.a = omap(x.a, v => str(v, undefined)); return e; }) : undefined);
   o.sr = omap(d.sr, x => isObj(x) && nn(x.due) !== undefined ? { ivl: nn(x.ivl) || 1, due: x.due } : undefined);
@@ -63,7 +67,9 @@ function sanitize(d) {
   o.notes = omap(d.notes, v => str(v, undefined));
   o.edits = omap(d.edits, v => str(v, undefined));
   o.marks = omap(d.marks, v => v ? 1 : undefined);
-  o.clz = omap(d.clz, v => Array.isArray(v) && nn(v[0]) !== undefined && nn(v[1]) !== undefined ? [v[0], v[1]] : undefined);
+  const czMap = m => omap(m, v => Array.isArray(v) && nn(v[0]) !== undefined && nn(v[1]) !== undefined ? [v[0], v[1]] : undefined);
+  o.czd = omap(d.czd, (m, dev) => /^[A-Za-z0-9]{3,16}$/.test(dev) && isObj(m) ? czMap(m) : undefined);
+  if (isObj(d.clz) && !o.czd[DEV]) o.czd[DEV] = czMap(d.clz);       // 예전 형식(기기 구분 없음) → 이 기기 기록으로
   o.exams = Array.isArray(d.exams) ? d.exams.filter(isObj).slice(-200).map(e => ({ t: nn(e.t) || 0, name: str(e.name, '시험'), g: nn(e.g) || 0, m: nn(e.m) || 0, dur: nn(e.dur) || 0,
     ar: omap(e.ar, v => Array.isArray(v) ? [nn(v[0]) || 0, nn(v[1]) || 0] : undefined) })) : [];
   o.today = isObj(d.today) && typeof d.today.d === 'string' && DAY.test(d.today.d) ? { d: d.today.d, ids: strArr(d.today.ids), done: strArr(d.today.done), at: nn(d.today.at) || 0 } : null;
@@ -90,11 +96,13 @@ function toast(msg) {
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; t.setAttribute('role', 'status');
   document.body.appendChild(t); setTimeout(() => t.remove(), 2600);
 }
-function modal(html, onOk, okLabel = '확인', cancelLabel = '취소') {
+function modal(html, onOk, okLabel = '확인', cancelLabel = '취소', onClose) {
   const L = $('#layer');
   L.innerHTML = `<div class="modal" role="dialog" aria-modal="true"><div><div class="stack">${html}</div>
     <div class="row" style="margin-top:18px;justify-content:flex-end">${cancelLabel ? `<button class="btn sec" data-m="0">${cancelLabel}</button>` : ''}<button class="btn" data-m="1">${okLabel}</button></div></div></div>`;
-  L.onclick = e => { const b = e.target.closest('[data-m]'); if (!b && !e.target.classList.contains('modal')) return; L.innerHTML = ''; L.onclick = null; if (b && b.dataset.m === '1' && onOk) onOk(); };
+  const close = () => { L.innerHTML = ''; L.onclick = null; L._close = null; if (onClose) onClose(); };
+  L._close = close;
+  L.onclick = e => { const b = e.target.closest('[data-m]'); if (!b && !e.target.classList.contains('modal')) return; close(); if (b && b.dataset.m === '1' && onOk) onOk(); };
 }
 
 /* ───────── ② 기록·통계 계산 ───────── */
@@ -122,6 +130,7 @@ function record(id, scores, answers, mode) {
   const mine = S.dd[DEV] = S.dd[DEV] || {}, d = mine[dstr()] = mine[dstr()] || { n: 0, g: 0, m: 0 }; d.n++; d.g += g; d.m += m;
   save(); return { g, m };
 }
+function clzStat(id) { let ok = 0, n = 0; for (const dev in S.czd) { const x = S.czd[dev][id]; if (x) { ok += x[0]; n += x[1]; } } return [ok, n]; }
 function dayStat(ds) { let n = 0, g = 0, m = 0; for (const dev in S.dd) { const x = S.dd[dev][ds]; if (x) { n += x.n; g += x.g; m += x.m; } } return { n, g, m }; }
 function streak() {
   let n = 0; const d = new Date();
@@ -255,7 +264,7 @@ function checkSubsHTML(it, ans, sc) {
       <details class="more"><summary>예시답안 고치기</summary><textarea data-edit="${esc(ek)}" style="margin-top:6px">${esc(model)}</textarea>
         <div class="row" style="margin-top:6px"><button class="btn sm sec" data-act="saveEdit" data-ek="${esc(ek)}">고친 답안 저장</button>${S.edits[ek] != null ? `<button class="btn sm sec" data-act="resetEdit" data-ek="${esc(ek)}">원래대로</button>` : ''}</div></details></div>`;
   }).join('');
-  h += `<div class="sub"><div class="lab">메모 <span class="tiny">(이 문항에서 기억할 것)</span></div><textarea data-note="${it.id}" placeholder="헷갈린 개념, 다시 볼 교재 쪽수 등">${esc(S.notes[it.id] || '')}</textarea></div>`;
+  h += `<div class="sub"><div class="lab">메모 <span class="tiny">(이 문항에서 기억할 것)</span></div><textarea data-note="${it.id}" data-orig="${esc(S.notes[it.id] || '')}" placeholder="헷갈린 개념, 다시 볼 교재 쪽수 등">${esc(S.notes[it.id] || '')}</textarea></div>`;
   return h;
 }
 function suggest(it, ans) {
@@ -503,7 +512,11 @@ function collect() {
   if (!ss) return; const it = BY[ss.ids[ss.i]]; if (!it) return;
   const a = ss.ans[it.id] = ss.ans[it.id] || {};
   $$('#view textarea[data-k]').forEach(t => { a[t.dataset.k] = t.value; });
-  $$('#view textarea[data-note]').forEach(t => { const id = t.dataset.note, v = t.value.trim() ? t.value : ''; if ((S.notes[id] || '') !== v) { if (v) S.notes[id] = v; else delete S.notes[id]; S.notesT[id] = Date.now(); } });
+  $$('#view textarea[data-note]').forEach(t => {        // 다른 기기에서 바뀐 메모를 화면의 옛 값으로 덮어쓰지 않도록, 직접 고친 경우만 저장
+    const id = t.dataset.note; if (t.value === (t.dataset.orig || '')) return;
+    if (t.value.trim()) S.notes[id] = t.value; else delete S.notes[id];
+    S.notesT[id] = tnow(S.notesT[id]); t.dataset.orig = t.value;
+  });
 }
 function submitExam() { collect(); ss.phase = 'check'; ss.i = 0; ss.exam.used = Math.min(ss.exam.dur, Math.round((Date.now() - (ss.exam.end - ss.exam.dur * 1000)) / 1000)); persist(); go('solve'); }
 function finishItem(skip) {
@@ -540,7 +553,7 @@ function vDone() {
 let cz = null;
 function startCloze() {
   const C = DB.cloze || []; if (!C.length) return;
-  const sc = c => { const r = S.clz[c.id]; return r ? r[0] / Math.max(1, r[1]) + r[1] * .05 : -1; };     // 안 본 것 → 많이 틀린 것 순
+  const sc = c => { const r = clzStat(c.id); return r[1] ? r[0] / r[1] + r[1] * .05 : -1; };     // 안 본 것 → 많이 틀린 것 순
   const L = shuffle(C).sort((a, b) => sc(a) - sc(b)).slice(0, 10);
   cz = { L, i: 0, ok: 0, shown: false, blanks: null }; go('cloze');
 }
@@ -582,7 +595,10 @@ function mergeState(L, R) {
     const keep = all.slice(-6); keep.slice(0, -2).forEach(x => { delete x.a; });
     M.log[id] = keep;
   }
-  for (const id of Object.keys(R.sr)) if (!M.sr[id] || lastT(R, id) > lastT(L, id)) M.sr[id] = clone(R.sr[id]);   // 복습 일정: 더 최근에 푼 쪽
+  for (const id of Object.keys(R.sr)) {                                  // 복습 일정: 더 최근에 푼 쪽(같으면 복습일이 늦은 쪽)
+    const a = lastT(L, id), b = lastT(R, id);
+    if (!M.sr[id] || b > a || (b === a && R.sr[id].due > M.sr[id].due)) M.sr[id] = clone(R.sr[id]);
+  }
   for (const dev of Object.keys(R.dd)) {                                  // 학습량: 기기별, 같은 기기·날짜면 큰 값
     const md = M.dd[dev] = M.dd[dev] || {};
     for (const ds of Object.keys(R.dd[dev])) { const a = md[ds], b = R.dd[dev][ds]; if (!a || b.n > a.n) md[ds] = clone(b); }
@@ -591,22 +607,31 @@ function mergeState(L, R) {
     const keys = new Set([...Object.keys(L[vk]), ...Object.keys(R[vk]), ...Object.keys(L[tk]), ...Object.keys(R[tk])]);
     for (const k of keys) {
       const tl = L[tk][k] || 0, tr = R[tk][k] || 0;
-      if (tr > tl) { if (R[vk][k] != null) M[vk][k] = R[vk][k]; else delete M[vk][k]; M[tk][k] = tr; }
-      else if (!tl && !tr && M[vk][k] == null && R[vk][k] != null) M[vk][k] = R[vk][k];
+      const a = L[vk][k], b = R[vk][k];
+      if (tr > tl || (tr === tl && a !== b && (a == null || (b != null && String(b) > String(a))))) {   // 같은 시각이면 값이 있는 쪽·큰 값 → 어느 기기에서나 같은 결과
+        if (b != null) M[vk][k] = b; else delete M[vk][k];
+        if (tr) M[tk][k] = tr;
+      }
     }
   };
   lww('notes', 'notesT'); lww('edits', 'editsT'); lww('marks', 'marksT');
   const ek = e => e.t + '|' + e.name, have = new Set(M.exams.map(ek));    // 모의고사 응시 기록: 합집합
   R.exams.forEach(e => { if (!have.has(ek(e))) M.exams.push(clone(e)); });
   M.exams.sort((a, b) => a.t - b.t); if (M.exams.length > 200) M.exams = M.exams.slice(-200);
-  for (const id of Object.keys(R.clz)) { const a = M.clz[id], b = R.clz[id]; if (!a || b[1] > a[1]) M.clz[id] = b.slice(); }
-  if ((R.setAt || 0) > (L.setAt || 0)) { M.goal = R.goal; M.examDate = R.examDate; M.old = R.old; M.hideT = R.hideT; M.setAt = R.setAt; }
+  for (const dev of Object.keys(R.czd)) {                                 // 고시문 암기: 기기별, 같은 기기면 더 많이 푼 쪽
+    const mc = M.czd[dev] = M.czd[dev] || {};
+    for (const id of Object.keys(R.czd[dev])) { const a = mc[id], b = R.czd[dev][id]; if (!a || b[1] > a[1] || (b[1] === a[1] && b[0] > a[0])) mc[id] = b.slice(); }
+  }
+  for (const k in SETD) {                                                 // 설정: 항목마다 나중에 바꾼 쪽(같은 시각이면 기본값이 아닌 쪽·큰 값)
+    const tl = L.setT[k] || 0, tr = R.setT[k] || 0, a = L[k], b = R[k];
+    if (tr > tl || (tr === tl && a !== b && (a === SETD[k] || (b !== SETD[k] && String(b) > String(a))))) { M[k] = b; if (tr) M.setT[k] = tr; }
+  }
   if (R.today && (!M.today || R.today.d > M.today.d)) M.today = clone(R.today);   // 오늘의 문제: 최근 날짜 → 같은 날이면 더 많이 푼 쪽(같으면 먼저 만든 쪽)
   else if (R.today && M.today && R.today.d === M.today.d) {
     const doneIn = t => t.done.filter(id => t.ids.includes(id)).length;
     let P = L.today, O = R.today;
     const db = doneIn(O), da = doneIn(P);
-    if (db > da || (db === da && O.at && (!P.at || O.at < P.at))) { P = R.today; O = L.today; }
+    if (db > da || (db === da && O.at && (!P.at || O.at < P.at)) || (db === da && (O.at || 0) === (P.at || 0) && O.ids.join() < P.ids.join())) { P = R.today; O = L.today; }
     const done = new Set(P.done); O.done.forEach(id => { if (P.ids.includes(id)) done.add(id); });
     M.today = { d: P.d, ids: P.ids.slice(), done: [...done], at: P.at || 0 };
   }
@@ -618,15 +643,17 @@ try { const x = JSON.parse(localStorage.getItem('yuim.sync') || '{}'); if (isObj
 const saveSM = () => { try { localStorage.setItem('yuim.sync', JSON.stringify(SM)); } catch (e) { /* 무시 */ } };
 const syncState = { busy: false, again: false, err: '', timer: null, dirty: false };
 async function rpc(name, body, keepalive) {
-  const r = await fetch(SY.url + name, { method: 'POST', keepalive: !!keepalive, headers: { 'Content-Type': 'application/json', apikey: SY.apikey, Authorization: 'Bearer ' + SY.apikey }, body: JSON.stringify(body) });
-  if (!r.ok) throw new Error('서버 응답 ' + r.status);
+  const b = JSON.stringify(body);
+  const r = await fetch(SY.url + name, { method: 'POST', keepalive: !!keepalive && b.length < 60000, headers: { 'Content-Type': 'application/json', apikey: SY.apikey, Authorization: 'Bearer ' + SY.apikey }, body: b });
+  if (!r.ok) { let m = '서버 응답 ' + r.status; try { const j = await r.json(); if (j && j.message) m = j.message; } catch (e) { /* 무시 */ } const er = new Error(m); er.server = true; throw er; }
   return r.json();
 }
+const syncErr = e => e && e.server ? '온라인 보관함이 거절했어요 (' + e.message + ')' : '인터넷에 연결되지 않았거나 서버에 닿지 않아요';
 function adoptRemote(r) {                    // 서버 내용과 합침 → { changed: 이 기기 기록이 바뀜, same: 합친 결과가 서버와 같음 }
   const R = sanitize(r.data), M = mergeState(S, R), sm = stable(shared(M));
   const changed = sm !== stable(shared(S)), same = sm === stable(shared(R));
   if (changed) { S = M; save(true); syncState.dirty = true; }
-  SM.v = nn(r.v) || 0; if (same) SM.h = fnv(sm);
+  SM.v = nn(r.v) || 0; SM.h = fnv(stable(shared(R)));       // 서버 내용의 지문(이 기기가 서버와 같아졌는지 판단용)
   return { changed, same };
 }
 async function pull() {
@@ -635,9 +662,9 @@ async function pull() {
   try {
     const r = await rpc('yuim_pull', { p_code: SY.code });
     if (r && isObj(r.data)) { const a = adoptRemote(r); changed = a.changed; needPush = !a.same; }
-    else SM.v = 0;                           // 서버에 아직 없음 → 처음 올림
+    else { SM.v = 0; SM.h = ''; }            // 서버에 아직 없음 → 처음 올림
     SM.at = Date.now(); syncState.err = ''; saveSM();
-  } catch (e) { syncState.err = '인터넷에 연결되지 않았거나 서버에 닿지 않아요'; needPush = false; }
+  } catch (e) { syncState.err = syncErr(e); needPush = false; }
   if (needPush) schedulePush(400);
   refreshSyncBadge();
   return changed;
@@ -661,10 +688,10 @@ async function push(keepalive) {
       if (r && isObj(r.data)) { const a = adoptRemote(r); saveSM(); if (a.same) break; continue; }   // 다른 기기가 먼저 저장함 → 합쳐서 다시
       break;
     }
-  } catch (e) { syncState.err = '인터넷에 연결되지 않았거나 서버에 닿지 않아요'; }
+  } catch (e) { syncState.err = syncErr(e); }
   finally {
     syncState.busy = false;
-    if (syncState.again) { syncState.again = false; schedulePush(800); }
+    if (syncState.again) { syncState.again = false; if (document.visibilityState === 'hidden') push(true); else schedulePush(800); }
     if (syncState.dirty && V.name !== 'solve') { syncState.dirty = false; render(); } else refreshSyncBadge();
   }
 }
@@ -708,13 +735,13 @@ const ACT = {
   },
   examMock(el) { const m = (DB.mocks || []).find(x => x.id === el.dataset.id); if (!m) return; startExam(`${m.name} · 교육과정 ${el.dataset.p}`, m[el.dataset.p] || [], 70); },
   zoom(el) { const L = $('#layer'); L.innerHTML = `<div class="zoom"><img src="${el.getAttribute('src')}" alt="${esc(el.alt)}"></div>`; L.onclick = () => { L.innerHTML = ''; L.onclick = null; }; },
-  mark(el) { const id = el.dataset.id; if (S.marks[id]) delete S.marks[id]; else S.marks[id] = 1; S.marksT[id] = Date.now(); save(); el.classList.toggle('on', !!S.marks[id]); el.textContent = S.marks[id] ? '★' : '☆'; },
+  mark(el) { const id = el.dataset.id; if (S.marks[id]) delete S.marks[id]; else S.marks[id] = 1; S.marksT[id] = tnow(S.marksT[id]); save(); el.classList.toggle('on', !!S.marks[id]); el.textContent = S.marks[id] ? '★' : '☆'; },
   check() { collect(); ss.phase = 'check'; persist(); go('solve'); },
   skip() { collect(); finishItem(true); },
   saveNext() { collect(); save(); finishItem(false); },
   score(el) { const it = BY[ss.ids[ss.i]]; (ss.sc[it.id] = ss.sc[it.id] || {})[el.dataset.k] = +el.dataset.v; $$('button', el.parentNode).forEach(b => b.classList.toggle('on', b === el)); },
-  saveEdit(el) { const ek = el.dataset.ek, t = $(`textarea[data-edit="${CSS.escape(ek)}"]`); if (!t) return; S.edits[ek] = t.value; S.editsT[ek] = Date.now(); save(); collect(); render(); toast('고친 답안을 저장했어요.'); },
-  resetEdit(el) { delete S.edits[el.dataset.ek]; S.editsT[el.dataset.ek] = Date.now(); save(); collect(); render(); },
+  saveEdit(el) { const ek = el.dataset.ek, t = $(`textarea[data-edit="${CSS.escape(ek)}"]`); if (!t) return; S.edits[ek] = t.value; S.editsT[ek] = tnow(S.editsT[ek]); save(); collect(); render(); toast('고친 답안을 저장했어요.'); },
+  resetEdit(el) { delete S.edits[el.dataset.ek]; S.editsT[el.dataset.ek] = tnow(S.editsT[el.dataset.ek]); save(); collect(); render(); },
   prev() { collect(); if (ss.i > 0) ss.i--; persist(); go('solve'); },
   next() { collect(); if (ss.i < ss.ids.length - 1) ss.i++; persist(); go('solve'); },
   jump(el) { collect(); ss.i = +el.dataset.i; persist(); go('solve'); },
@@ -728,15 +755,15 @@ const ACT = {
     else go('home');
   },
   goal(el) {
-    S.goal = +el.dataset.n; S.setAt = Date.now(); const t = S.today;
+    S.goal = +el.dataset.n; S.setT.goal = tnow(S.setT.goal); const t = S.today;
     if (t && t.d === dstr()) { const done = t.ids.filter(id => t.done.includes(id)), rest = t.ids.filter(id => !t.done.includes(id)); t.ids = done.concat(rest).slice(0, Math.max(S.goal, done.length)); }
     save(); render();
   },
-  old(el) { S.old = el.dataset.v === '1'; S.setAt = Date.now(); S.today = null; save(); render(); },
-  hideT(el) { S.hideT = el.dataset.v === '1'; S.setAt = Date.now(); save(); render(); },
+  old(el) { S.old = el.dataset.v === '1'; S.setT.old = tnow(S.setT.old); S.today = null; save(); render(); },
+  hideT(el) { S.hideT = el.dataset.v === '1'; S.setT.hideT = tnow(S.setT.hideT); save(); render(); },
   theme(el) { S.theme = el.dataset.v; save(); applyTheme(); render(); },
   export() { const b = new Blob([JSON.stringify(S)], { type: 'application/json' }), a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `유아임용_학습기록_${dstr()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); },
-  reset() { modal(`<h3>학습 기록을 모두 지울까요?</h3><p class="muted">풀이 점수, 메모, 고친 답안, 모의고사 기록이 전부 사라지고 되돌릴 수 없습니다.${SY ? ' <b>연결된 다른 기기의 기록도 함께 지워집니다.</b>' : ''} 먼저 "파일로 내보내기"를 해 두길 권합니다.</p>`, () => { clearTimeout(deb); ss = null; cz = null; const th = S.theme; S = DEF(); S.theme = th; S.ep = Date.now(); const ok = save(); applyTheme(); go('home'); toast(ok ? '기록을 초기화했어요.' : '초기화한 내용을 저장하지 못했어요.'); }, '모두 지우기'); },
+  reset() { modal(`<h3>학습 기록을 모두 지울까요?</h3><p class="muted">풀이 점수, 메모, 고친 답안, 모의고사 기록이 전부 사라지고 되돌릴 수 없습니다.${SY ? ' <b>연결된 다른 기기의 기록도 함께 지워집니다.</b>' : ''} 먼저 "파일로 내보내기"를 해 두길 권합니다.</p>`, () => { clearTimeout(deb); ss = null; cz = null; const th = S.theme, ep0 = S.ep; S = DEF(); S.theme = th; S.ep = tnow(ep0); const ok = save(); applyTheme(); go('home'); toast(ok ? '기록을 초기화했어요.' : '초기화한 내용을 저장하지 못했어요.'); }, '모두 지우기'); },
   cloze() { startCloze(); },
   syncNow() { if (!SY) return; toast('동기화하는 중…'); pull().then(() => push()).then(() => { render(); toast(syncState.err ? '동기화하지 못했어요: ' + syncState.err : '동기화했어요.'); }); },
   copyLink() {
@@ -746,11 +773,12 @@ const ACT = {
   },
   prepHome() {
     if (!SY) return;
-    history.replaceState(null, '', location.pathname + '#k=' + SY.key);
-    modal('<h3>홈 화면에 추가하기</h3><p class="muted">주소에 연결 정보를 잠깐 넣어 두었어요. 이제 사파리의 <b>공유 버튼(네모에 위쪽 화살표) → 홈 화면에 추가</b>를 누르세요. 홈 화면 아이콘으로 열면 자동으로 연결됩니다.</p><p class="tiny">다 했으면 확인을 누르세요. 주소에서 연결 정보를 다시 지웁니다.</p>', () => history.replaceState(null, '', location.pathname), '확인', '');
+    const strip = () => { if (/#k=/.test(location.hash)) history.replaceState(null, '', location.pathname); };
+    history.replaceState(null, '', location.pathname + '#k=' + SY.key); setTimeout(strip, 3 * 60 * 1000);
+    modal('<h3>홈 화면에 추가하기</h3><p class="muted">주소에 연결 정보를 잠깐 넣어 두었어요. 이제 사파리의 <b>공유 버튼(네모에 위쪽 화살표) → 홈 화면에 추가</b>를 누르세요. 홈 화면 아이콘으로 열면 자동으로 연결됩니다.</p><p class="tiny">다 했으면 확인을 누르세요. 주소에서 연결 정보를 다시 지웁니다(3분이 지나도 저절로 지워져요).</p>', strip, '확인', '', strip);
   },
   forget() { modal('<h3>이 기기에서 열쇠를 지울까요?</h3><p class="muted">온라인 기록은 그대로 남아요. 연결 링크를 다시 열면 이어서 쓸 수 있습니다.</p>', () => { try { localStorage.removeItem('yuim.k'); localStorage.removeItem('yuim.s'); } catch (e) { /* 무시 */ } location.reload(); }, '지우기'); },
-  czCheck() { cz.vals = []; $$('input[data-cz]').forEach(i => { cz.vals[+i.dataset.cz] = i.value; }); cz.shown = true; const c = cz.L[cz.i], ok = cz.blanks.every((b, j) => norm(cz.vals[j]) === norm(b)); const r = S.clz[c.id] = S.clz[c.id] || [0, 0]; r[1]++; if (ok) { r[0]++; cz.ok++; } save(); render(); },
+  czCheck() { cz.vals = []; $$('input[data-cz]').forEach(i => { cz.vals[+i.dataset.cz] = i.value; }); cz.shown = true; const c = cz.L[cz.i], ok = cz.blanks.every((b, j) => norm(cz.vals[j]) === norm(b)); const mine = S.czd[DEV] = S.czd[DEV] || {}, r = mine[c.id] = mine[c.id] || [0, 0]; r[1]++; if (ok) { r[0]++; cz.ok++; } save(); render(); },
   czNext() { cz.i++; cz.blanks = null; render(); const f = $('input[data-cz]'); if (f) f.focus(); },
 };
 document.addEventListener('click', e => {
@@ -766,14 +794,14 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target;
-  if (t.id === 'exDate' && t.value && DAY.test(t.value)) { S.examDate = t.value; S.setAt = Date.now(); save(); toast('시험일을 저장했어요.'); }
+  if (t.id === 'exDate' && t.value && DAY.test(t.value)) { S.examDate = t.value; S.setT.examDate = tnow(S.setT.examDate); save(); toast('시험일을 저장했어요.'); }
   if (t.id === 'imp' && t.files[0]) {
     const f = new FileReader();
     f.onload = () => {
       let d = null; try { d = JSON.parse(f.result); } catch (x) { d = null; }
       if (!isObj(d) || d.v !== 1 || !isObj(d.log)) { toast('이 앱의 백업 파일이 아니에요.'); return; }
       const apply = () => {
-        const next = sanitize(d); next.ep = Date.now();          // 가져온 기록이 모든 기기의 기준이 됨
+        const next = sanitize(d); next.ep = tnow(S.ep);          // 가져온 기록이 모든 기기의 기준이 됨
         try { localStorage.setItem(KEY, JSON.stringify(next)); } catch (x) { toast('저장 공간이 부족하거나 저장이 막혀 있어 가져오지 못했어요. 기존 기록은 그대로입니다.'); return; }
         clearTimeout(deb); ss = null; cz = null; S = next; applyTheme(); go('home'); toast('기록을 가져왔어요.'); if (SY) schedulePush(300);
       };
@@ -783,17 +811,18 @@ document.addEventListener('change', e => {
     f.readAsText(t.files[0]); t.value = '';
   }
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#layer').innerHTML) { $('#layer').innerHTML = ''; } if (e.key === 'Enter' && !e.isComposing && cz && e.target.matches && e.target.matches('input[data-cz]')) { e.preventDefault(); (cz.shown ? ACT.czNext : ACT.czCheck)(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#layer').innerHTML) { const L = $('#layer'); if (L._close) L._close(); else { L.innerHTML = ''; L.onclick = null; } } if (e.key === 'Enter' && !e.isComposing && cz && e.target.matches && e.target.matches('input[data-cz]')) { e.preventDefault(); (cz.shown ? ACT.czNext : ACT.czCheck)(); } });
 window.addEventListener('beforeunload', () => { if (ss && V.name === 'solve') { collect(); persist(); } });
 
 applyTheme(); render();
 if (SY) {
   const syncView = () => pull().then(ch => { if (ch && V.name !== 'solve') render(); });
-  if (SY.just) setTimeout(() => toast('이 기기가 연결됐어요. 기록이 자동으로 합쳐집니다.'), 400);
+  if (SY.memOnly) setTimeout(() => toast('이 브라우저가 저장을 막고 있어요. 사생활 보호 모드를 끄지 않으면 열쇠와 기록을 기억하지 못합니다.'), 400);
+  else if (SY.just) setTimeout(() => toast('이 기기가 연결됐어요. 기록이 자동으로 합쳐집니다.'), 400);
   syncView();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncView(); else if (syncState.timer) push(true); });
   window.addEventListener('pagehide', () => { if (syncState.timer) push(true); });
   setInterval(() => { if (document.visibilityState === 'visible' && !syncState.busy) syncView(); }, 5 * 60 * 1000);
 }
-window.__yuim = { merge: mergeState, shared, sanitize, stable, state: () => S, dev: DEV };   // 점검용
+window.__yuim = { merge: mergeState, shared, sanitize, stable, fnv, state: () => S, dev: DEV };   // 점검용(동작에는 영향 없음)
 })();
