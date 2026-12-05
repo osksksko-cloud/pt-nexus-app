@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<!-- 휴대폰·아이패드 홈 화면에 추가했을 때의 이름과 아이콘 -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="유아임용">
+<meta name="theme-color" content="#f6f3ee">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<title>유아임용 트레이너</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- 위쪽 메뉴: 화면 내용은 app.js가 #view 안에 그려 넣습니다 -->
+<header class="top">
+  <div class="top-in">
+    <button class="brand" data-go="home">유아임용 <i>트레이너</i></button>
+    <button class="sync" id="sync" data-go="set" hidden></button>
+    <nav class="tabs" id="tabs"></nav>
+  </div>
+</header>
+<main id="view" class="wrap"><p class="muted" style="text-align:center;padding:40px 0">불러오는 중…</p></main>
+<div id="layer"></div>
+<noscript>이 학습웹은 자바스크립트가 켜져 있어야 동작합니다.</noscript>
+<script src="boot.js" data-ver="202612060804"></script>
+</body>
+</html>
