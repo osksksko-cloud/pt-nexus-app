@@ -228,7 +228,12 @@ function bodyHTML(it) {
 function headHTML(it, showTitle) {
   return `<div class="q-head">${srcChip(it)}<h2>${esc(it.label)}</h2><span class="chip">${esc(aName(it.area))}</span><span class="chip num">${fmt(maxOf(it))}점</span><span class="sp"></span>
     <button class="star ${S.marks[it.id] ? 'on' : ''}" data-act="mark" data-id="${it.id}" aria-label="북마크" title="북마크">${S.marks[it.id] ? '★' : '☆'}</button></div>
-    ${showTitle && it.title ? `<p class="muted small" style="margin:-6px 0 12px">주제: ${esc(it.title)}</p>` : ''}`;
+    ${showTitle && it.title ? `<p class="muted small" style="margin:-6px 0 12px">주제: ${esc(it.title)}</p>` : ''}${showTitle ? histHTML(it) : ''}`;
+}
+// 지난 풀이 이력(채점 화면): 날짜와 득점률을 오래된 것부터
+function histHTML(it) {
+  const H = (S.log[it.id] || []).map(l => { let g = 0, m = 0; subs(it).forEach(s => { if (l.s[s.k] != null) { g += l.s[s.k]; m += s.p; } }); return m ? `${dstr(new Date(l.t)).slice(5)} ${pct(g, m)}%` : ''; }).filter(Boolean);
+  return H.length ? `<p class="tiny num" style="margin:-6px 0 12px">지난 풀이: ${H.map(esc).join(' → ')}</p>` : '';
 }
 const isEssay = it => it.paper === 'E';
 // 풀이 단계: 답 적는 칸
@@ -248,8 +253,10 @@ function solveSubsHTML(it, ans) {
 }
 // 확인 단계: 예시답안·핵심어·자기채점
 function checkSubsHTML(it, ans, sc) {
-  const essay = isEssay(it);
-  let h = essay ? `<div class="sub"><div class="lab">내 답안 (${(ans._ || '').length}자)</div><div class="ansbox mine">${esc(ans._ || '(작성하지 않음)')}</div></div>` : '';
+  const essay = isEssay(it), prev = last(it.id), pday = prev ? dstr(new Date(prev.t)) : '';
+  const prevBox = v => `<div class="ansbox mine" style="margin-top:6px">${esc(v == null ? '(답안 글은 최근 2회분만 보관돼요)' : v.trim() ? v : '(작성하지 않음)')}</div>`;
+  const prevSub = s => !prev || prev.s[s.k] == null ? '' : `<details class="more"><summary>지난 풀이 보기 (${pday} · ${fmt(prev.s[s.k])} / ${fmt(s.p)}점)</summary>${essay ? '' : prevBox(prev.a ? prev.a[s.k] || '' : null)}</details>`;
+  let h = essay ? `<div class="sub"><div class="lab">내 답안 (${(ans._ || '').length}자)</div><div class="ansbox mine">${esc(ans._ || '(작성하지 않음)')}</div>${prev ? `<details class="more"><summary>지난 답안 보기 (${pday})</summary>${prevBox(prev.a ? prev.a._ || '' : null)}</details>` : ''}</div>` : '';
   h += it.subs.map(s => {
     const off = s.cu === 'old' && !S.old, mine = essay ? (ans._ || '') : (ans[s.k] || '');
     const ek = it.id + '|' + s.k, model = S.edits[ek] != null ? S.edits[ek] : s.a;
@@ -259,7 +266,7 @@ function checkSubsHTML(it, ans, sc) {
     return `<div class="sub"><div class="sub-h"><b>${esc(s.k)}${s.k === '체계' ? '' : ')'}</b><span class="chip num">${fmt(s.p)}점</span><span class="chip">${esc(aName(s.ar))}</span>${s.tp ? `<span class="tiny">${esc(s.tp)}</span>` : ''}${s.cu === 'old' ? '<span class="chip warn">구 교육과정</span>' : ''}</div>
       <p class="prompt">${esc(s.q)}</p>
       ${s.cf === 'low' ? '<div class="notice warn" style="margin-bottom:8px"><b>검토 필요</b> — 이 예시답안은 해석이 갈릴 수 있어요. 교재·강의 해설과 꼭 대조하세요.</div>' : ''}
-      ${essay || off ? '' : `<div class="lab">내 답안</div><div class="ansbox mine">${esc(mine || '(작성하지 않음)')}</div>`}
+      ${essay || off ? '' : `<div class="lab">내 답안</div><div class="ansbox mine">${esc(mine || '(작성하지 않음)')}</div>`}${off ? '' : prevSub(s)}
       <div class="lab">${s.k === '체계' ? '답안 구성 예시' : '예시답안'} ${S.edits[ek] != null ? '<span class="chip acc">내가 고친 답안</span>' : ''}</div>
       <div class="ansbox model">${esc(model)}</div>
       ${kws}
@@ -291,7 +298,7 @@ function go(name, p) { V = { name, p: p || {} }; render(); window.scrollTo(0, 0)
 function render() {
   flushPadText();
   if (tick) { clearInterval(tick); tick = null; }
-  const main = { solve: 'home', done: 'home', paper: 'bank', area: 'bank', cloze: 'home' }[V.name] || V.name;
+  const main = { solve: ss && ss.exam ? 'exam' : 'home', done: V.p && V.p.exam ? 'exam' : 'home', paper: 'bank', area: 'bank', cloze: 'home', pads: 'none', padEdit: 'none' }[V.name] || V.name;
   $('#tabs').innerHTML = TABS.map(([k, t]) => `<button class="tab ${main === k ? 'on' : ''}" data-go="${k}">${t}</button>`).join('');
   const fn = { home: vHome, bank: vBank, paper: vPaper, area: vArea, exam: vExam, review: vReview, stats: vStats, set: vSet, solve: vSolve, done: vDone, cloze: vCloze, pads: PAD_ON ? vPads : vHome, padEdit: PAD_ON ? vPadEdit : vHome }[V.name] || vHome;
   const el = $('#view'); el.className = 'wrap';
@@ -327,7 +334,7 @@ function vHome() {
       <div class="week" style="margin-top:14px" role="img" aria-label="최근 7일 푼 문항 수">${week.map(w => `<div><i class="${w.n ? '' : 'z'}" style="height:${Math.max(6, w.n / wmax * 100)}%"></i><span>${w.l}</span></div>`).join('')}</div>
     </div>
   </div>
-  <div class="grid g3">
+  <div class="grid ${PAD_ON ? 'g4' : 'g3'}">
     <div class="card"><div class="eyebrow">복습 대기</div><div class="big num" style="font-size:28px;margin:4px 0">${due}<span class="muted" style="font-size:15px"> 문항</span></div><button class="btn sm sec" data-go="review">복습하러 가기</button></div>
     <div class="card"><div class="eyebrow">약한 영역</div>${weak.length ? weak.map(w => `<div class="row" style="margin-top:6px"><span class="small">${esc(aName(w.c))}</span><span class="sp"></span><span class="chip ${w.r < .6 ? 'bad' : 'warn'} num">${Math.round(w.r * 100)}%</span></div>`).join('') : '<p class="muted small" style="margin-top:6px">영역마다 1문항 이상 풀면 여기에 약점이 나타나요.</p>'}<button class="btn sm sec" data-go="stats" style="margin-top:10px">분석 보기</button></div>
     ${PAD_ON ? `<div class="card"><div class="eyebrow">연습장</div><div class="big num" style="font-size:28px;margin:4px 0">${padEntries().length}<span class="muted" style="font-size:15px"> 장</span></div><p class="tiny">손글씨로 답 써 보기·개념 정리</p><button class="btn sm sec" data-go="pads" style="margin-top:8px">연습장 열기</button></div>` : ''}
@@ -372,6 +379,7 @@ function vBank() {
 }
 function searchHTML(q) {
   const nq = norm(q); if (!nq) return '<div class="empty">찾을 낱말을 입력하세요.</div>';
+  if (nq === '검토필요') { const R = ITEMS.filter(i => i.ready && i.subs.some(s => s.cf === 'low')); return `<p class="muted small" style="margin-bottom:8px">예시답안에 <b>검토 필요</b> 표시가 붙은 물음이 들어 있는 문항 ${R.length}개입니다. 해석이 갈릴 수 있으니 교재·강의 해설과 대조하고, 다르면 '예시답안 고치기'로 바로잡아 두세요.</p>` + R.map(qrow).join(''); }
   const L = ITEMS.filter(i => i.ready && norm([i.label, i.title, i.ctx, aName(i.area)].concat(i.subs.map(s => s.tp + ' ' + s.q + ' ' + s.kw.join(' '))).join(' ')).includes(nq)).slice(0, 60);
   return L.length ? L.map(qrow).join('') : '<div class="empty">찾는 문항이 없어요.</div>';
 }
@@ -470,7 +478,7 @@ function vSet() {
     <div class="card"><div class="row"><div class="eyebrow">화면</div><span class="sp"></span><div class="seg">${[['', '기기 설정'], ['light', '밝게'], ['dark', '어둡게']].map(([k, t]) => `<button class="${S.theme === k ? 'on' : ''}" data-act="theme" data-v="${k}">${t}</button>`).join('')}</div></div></div>
     <div class="card"><div class="eyebrow">학습 기록 백업</div><p class="muted small" style="margin:6px 0 10px">${SY ? '기록은 온라인 보관함에 자동으로 보관됩니다. 그래도 만일을 대비해 가끔 파일로 내보내 두세요.' : '기록은 이 기기의 이 브라우저에만 저장됩니다. 다른 기기로 옮기거나 만일을 대비하려면 파일로 내보내 두세요.'}</p>
       <div class="row"><button class="btn sm sec" data-act="export">파일로 내보내기</button><label class="btn sm sec" style="cursor:pointer">파일에서 가져오기<input type="file" id="imp" accept="application/json,.json" hidden></label><span class="sp"></span><button class="btn sm sec" data-act="reset" style="color:var(--bad)">기록 초기화</button></div></div>
-    <div class="card"><div class="eyebrow">자료 안내</div><p class="small" style="margin-top:6px">· 기출 문제지: 한국교육과정평가원이 공개한 2018~2027학년도 공립 유치원 교사 임용시험 1차 문제지(개인 학습용). 원문의 저작권은 평가원에 있습니다. 인터넷 배포판은 열쇠로 잠가 두었으니 <b>연결 링크(열쇠)를 남에게 주지 마세요.</b><br>· <b>예시답안은 공식 정답이 아닙니다.</b> 평가원은 이 시험의 정답을 공개하지 않습니다. 2019 개정 누리과정 고시문·해설서 등을 근거로 작성한 참고용 답안이며, '검토 필요' 표시가 붙은 것은 반드시 교재·강의와 대조하세요. 틀린 곳을 발견하면 '예시답안 고치기'로 바로잡을 수 있습니다.<br>· DB 생성일: ${esc(DB.built)} · 문항 ${ITEMS.length}개</p></div></div>`;
+    <div class="card"><div class="eyebrow">자료 안내</div><p class="small" style="margin-top:6px">· 기출 문제지: 한국교육과정평가원이 공개한 2018~2027학년도 공립 유치원 교사 임용시험 1차 문제지(개인 학습용). 원문의 저작권은 평가원에 있습니다. 인터넷 배포판은 열쇠로 잠가 두었으니 <b>연결 링크(열쇠)를 남에게 주지 마세요.</b><br>· <b>예시답안은 공식 정답이 아닙니다.</b> 평가원은 이 시험의 정답을 공개하지 않습니다. 2019 개정 누리과정 고시문·해설서 등을 근거로 작성한 참고용 답안이며, '검토 필요' 표시가 붙은 것은 반드시 교재·강의와 대조하세요. 틀린 곳을 발견하면 '예시답안 고치기'로 바로잡을 수 있습니다. <button class="link" data-go="bank" data-tab="find" data-q="검토 필요">검토 필요 문항 모아 보기</button><br>· DB 생성일: ${esc(DB.built)} · 문항 ${ITEMS.length}개</p></div></div>`;
 }
 
 /* ───────── ⑤ 풀이·채점 흐름 ───────── */
