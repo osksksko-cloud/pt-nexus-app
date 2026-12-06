@@ -29,7 +29,11 @@ const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { c
 
 const SETD = { goal: 4, examDate: '2027-11-06', old: false, hideT: false };       // 기기끼리 합치는 설정과 기본값
 const DEF = () => ({ v: 1, goal: 4, examDate: '2027-11-06', old: false, theme: '', hideT: false, setT: {}, ep: 0,
-  log: {}, sr: {}, dd: {}, notes: {}, notesT: {}, edits: {}, editsT: {}, marks: {}, marksT: {}, exams: [], today: null, cur: null, czd: {} });
+  log: {}, sr: {}, dd: {}, notes: {}, notesT: {}, edits: {}, editsT: {}, marks: {}, marksT: {}, exams: [], today: null, cur: null, czd: {}, pads: {} });
+const IS_IPAD = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const PAD_ON = IS_IPAD || (() => { try { return localStorage.getItem('yuim.padforce') === '1'; } catch (e) { return false; } })();   // 연습장은 아이패드에서만(점검용 예외 표시)
+const PID_RE = /^(it|pg)-[A-Za-z0-9_-]{2,40}$/;        // 연습장 번호: it-문항번호(문항 연습장) / pg-…(자유 연습장)
+const itemPid = id => 'it-' + id;
 const tnow = prev => Math.max(Date.now(), (prev || 0) + 1);   // 바뀐 시각: 기기 시계가 늦어도 이전 값보다는 항상 뒤
 // 저장된 기록·가져온 백업의 모양을 하나하나 검사한다. 잘못된 값은 버리고 기본값으로 채워서,
 // 손상되거나 조작된 파일 때문에 화면이 깨지거나 엉뚱한 코드가 끼어드는 일을 막는다.
@@ -73,6 +77,8 @@ function sanitize(d) {
   o.exams = Array.isArray(d.exams) ? d.exams.filter(isObj).slice(-200).map(e => ({ t: nn(e.t) || 0, name: str(e.name, '시험'), g: nn(e.g) || 0, m: nn(e.m) || 0, dur: nn(e.dur) || 0,
     ar: omap(e.ar, v => Array.isArray(v) ? [nn(v[0]) || 0, nn(v[1]) || 0] : undefined) })) : [];
   o.today = isObj(d.today) && typeof d.today.d === 'string' && DAY.test(d.today.d) ? { d: d.today.d, ids: strArr(d.today.ids), done: strArr(d.today.done), at: nn(d.today.at) || 0 } : null;
+  o.pads = omap(d.pads, (v, pid) => PID_RE.test(pid) && isObj(v) ? { it: pid.startsWith('it-') ? pid.slice(3) : '', t: str(v.t, '').slice(0, 80), x: str(v.x, '').slice(0, 20000),
+    c: nn(v.c) || 0, u: nn(v.u) || 0, du: nn(v.du) || 0, d: v.d === true, del: v.del === true } : undefined);
   o.cur = sanitizeCur(d.cur);
   return o;
 }
@@ -283,15 +289,16 @@ const TABS = [['home', '오늘'], ['bank', '문제은행'], ['exam', '모의고�
 let V = { name: 'home', p: {} }, ss = null, tick = null;
 function go(name, p) { V = { name, p: p || {} }; render(); window.scrollTo(0, 0); }
 function render() {
+  flushPadText();
   if (tick) { clearInterval(tick); tick = null; }
   const main = { solve: 'home', done: 'home', paper: 'bank', area: 'bank', cloze: 'home' }[V.name] || V.name;
   $('#tabs').innerHTML = TABS.map(([k, t]) => `<button class="tab ${main === k ? 'on' : ''}" data-go="${k}">${t}</button>`).join('');
-  const fn = { home: vHome, bank: vBank, paper: vPaper, area: vArea, exam: vExam, review: vReview, stats: vStats, set: vSet, solve: vSolve, done: vDone, cloze: vCloze }[V.name] || vHome;
+  const fn = { home: vHome, bank: vBank, paper: vPaper, area: vArea, exam: vExam, review: vReview, stats: vStats, set: vSet, solve: vSolve, done: vDone, cloze: vCloze, pads: PAD_ON ? vPads : vHome, padEdit: PAD_ON ? vPadEdit : vHome }[V.name] || vHome;
   const el = $('#view'); el.className = 'wrap';
   try { el.innerHTML = fn(); }
   catch (e) { console.error(e); el.innerHTML = `<div class="card empty"><b>화면을 그리는 중 문제가 생겼어요.</b><p class="small" style="margin-top:6px">${esc(e && e.message)}</p><button class="btn sm" data-go="home" style="margin-top:12px">처음으로</button></div>`; return; }
   if (V.name === 'solve') afterSolve();
-  hydrate(); refreshSyncBadge();
+  hydrate(); refreshSyncBadge(); mountPads();
 }
 const readyCount = () => ITEMS.filter(i => i.ready).length;
 
@@ -323,6 +330,7 @@ function vHome() {
   <div class="grid g3">
     <div class="card"><div class="eyebrow">복습 대기</div><div class="big num" style="font-size:28px;margin:4px 0">${due}<span class="muted" style="font-size:15px"> 문항</span></div><button class="btn sm sec" data-go="review">복습하러 가기</button></div>
     <div class="card"><div class="eyebrow">약한 영역</div>${weak.length ? weak.map(w => `<div class="row" style="margin-top:6px"><span class="small">${esc(aName(w.c))}</span><span class="sp"></span><span class="chip ${w.r < .6 ? 'bad' : 'warn'} num">${Math.round(w.r * 100)}%</span></div>`).join('') : '<p class="muted small" style="margin-top:6px">영역마다 1문항 이상 풀면 여기에 약점이 나타나요.</p>'}<button class="btn sm sec" data-go="stats" style="margin-top:10px">분석 보기</button></div>
+    ${PAD_ON ? `<div class="card"><div class="eyebrow">연습장</div><div class="big num" style="font-size:28px;margin:4px 0">${padEntries().length}<span class="muted" style="font-size:15px"> 장</span></div><p class="tiny">손글씨로 답 써 보기·개념 정리</p><button class="btn sm sec" data-go="pads" style="margin-top:8px">연습장 열기</button></div>` : ''}
     <div class="card"><div class="eyebrow">문제 DB</div><p class="small" style="margin-top:6px">기출 <b class="num">${src.기출}</b> · 변형 <b class="num">${src.변형}</b> · 창작 모의 <b class="num">${src.모의}</b></p><p class="tiny">2018~2027학년도 (10개년 + 2019 추가임용)</p><button class="btn sm sec" data-go="bank" style="margin-top:10px">문제은행 열기</button></div>
   </div>
   ${DB.cloze && DB.cloze.length ? `<div class="card"><div class="row"><div><div class="eyebrow">고시문 암기</div><b>2019 개정 누리과정 빈칸 채우기</b><p class="muted small">목표·내용 ${DB.cloze.length}개 문장의 핵심 낱말을 가리고 맞혀 봅니다. 1차 시험은 고시문 문구를 그대로 써야 하는 물음이 매년 나옵니다.</p></div><span class="sp"></span><button class="btn sec" data-act="cloze">10문장 연습</button></div></div>` : ''}
@@ -373,7 +381,7 @@ function qcode(i) {
   if (i.src === '변형') return '변형 ' + String(i.origin || '').replace(/^\d\d(\d\d)x?([AB])(\d)$/, '$1-$2$3');
   return i.id.replace(/^M(\d+)([AB])(\d+)$/, '모의$1-$2$3');
 }
-function qrow(i) { return `<button class="qrow" data-act="open" data-id="${i.id}"><span class="qn">${esc(qcode(i))}</span><span class="qt">${esc(S.hideT && !S.log[i.id] ? i.label + ' (풀기 전 주제 가림)' : (i.title || i.label))}</span>${S.hideT && !S.log[i.id] ? '' : `<span class="chip">${esc(aName(i.area))}</span>`}<span class="qs">${rateChip(i.id)}</span></button>`; }
+function qrow(i) { return `<button class="qrow" data-act="open" data-id="${i.id}"><span class="qn">${esc(qcode(i))}</span><span class="qt">${esc(S.hideT && !S.log[i.id] ? i.label + ' (풀기 전 주제 가림)' : (i.title || i.label))}${hasPad(i.id) ? ' <span class="tiny" title="연습장·메모 있음">✎</span>' : ''}</span>${S.hideT && !S.log[i.id] ? '' : `<span class="chip">${esc(aName(i.area))}</span>`}<span class="qs">${rateChip(i.id)}</span></button>`; }
 
 function vPaper() {
   const k = V.p.paper, L = ITEMS.filter(i => i.src === '기출' && (i.year + (i.x ? 'x' : '') + i.paper) === k);
@@ -490,7 +498,7 @@ function vSolve() {
   const top = `<div class="row" style="margin-bottom:10px"><button class="btn sm sec" data-act="quit">${running ? '그만두기' : '← 나가기'}</button><b>${esc(ss.title)}</b><span class="muted small num">${ss.i + 1} / ${N}</span><span class="sp"></span>
     ${running ? `<span class="timer num" id="timer" aria-live="off">--:--</span><button class="btn sm" data-act="submitExam">제출하고 채점</button>` : exam ? '<span class="chip acc">채점 중</span>' : ''}</div>
     ${running ? `<div class="qnav" style="margin-bottom:12px">${ss.ids.map((id, j) => `<button data-act="jump" data-i="${j}" class="${filled(id) ? 'f' : ''} ${j === ss.i ? 'cur' : ''}" aria-label="${j + 1}번 문항">${j + 1}</button>`).join('')}</div>` : `<div class="prog">${ss.ids.map((id, j) => `<i class="${j < ss.i ? 'd' : j === ss.i ? 'c' : ''}"></i>`).join('')}</div>`}`;
-  const body = `<div class="card">${headHTML(it, ss.phase === 'check')}${bodyHTML(it)}${ss.phase === 'solve' ? solveSubsHTML(it, ans) : checkSubsHTML(it, ans, sc)}</div>`;
+  const body = `<div class="card">${headHTML(it, ss.phase === 'check')}${bodyHTML(it)}${ss.phase === 'solve' ? solveSubsHTML(it, ans) : checkSubsHTML(it, ans, sc)}${padBoxHTML(it)}</div>`;
   let foot;
   if (running) foot = `<button class="btn sec" data-act="prev" style="flex:1" ${ss.i ? '' : 'disabled'}>이전</button><button class="btn ${ss.i === N - 1 ? '' : ''}" data-act="${ss.i === N - 1 ? 'submitExam' : 'next'}" style="flex:2">${ss.i === N - 1 ? '제출하고 채점' : '다음 문항'}</button>`;
   else if (ss.phase === 'solve') foot = `<button class="btn sec" data-act="skip" style="flex:1">건너뛰기</button><button class="btn" data-act="check" style="flex:2">답안 확인</button>`;
@@ -635,6 +643,12 @@ function mergeState(L, R) {
     const done = new Set(P.done); O.done.forEach(id => { if (P.ids.includes(id)) done.add(id); });
     M.today = { d: P.d, ids: P.ids.slice(), done: [...done], at: P.at || 0 };
   }
+  for (const pid of Object.keys(R.pads)) {                               // 연습장 목록: 글·제목·삭제는 나중에 바꾼 쪽(u), 손글씨 버전은 큰 쪽(du) — 서로 덮어쓰지 않게. 지운 뒤에 쓴 손글씨가 있으면 되살림
+    const a = M.pads[pid], b = R.pads[pid];
+    if (!a) { M.pads[pid] = clone(b); continue; }
+    const tk = p => stable([p.t, p.x, p.del]), tw = b.u > a.u || (b.u === a.u && tk(b) > tk(a)) ? b : a, dw = b.du > a.du || (b.du === a.du && !!b.d > !!a.d) ? b : a;
+    M.pads[pid] = { it: a.it || b.it, t: tw.t, x: tw.x, c: Math.min(a.c || b.c || 0, b.c || a.c || 0), u: Math.max(a.u, b.u), du: dw.du, d: dw.d, del: tw.del && !(dw.du > tw.u) };
+  }
   M.cur = L.cur; M.theme = L.theme;
   return M;
 }
@@ -650,10 +664,15 @@ async function rpc(name, body, keepalive) {
 }
 const syncErr = e => e && e.server ? '온라인 보관함이 거절했어요 (' + e.message + ')' : '인터넷에 연결되지 않았거나 서버에 닿지 않아요';
 function adoptRemote(r) {                    // 서버 내용과 합침 → { changed: 이 기기 기록이 바뀜, same: 합친 결과가 서버와 같음 }
-  const R = sanitize(r.data), M = mergeState(S, R), sm = stable(shared(M));
+  const R = sanitize(r.data), epUp = (R.ep || 0) > (S.ep || 0), M = mergeState(S, R), sm = stable(shared(M));
   const changed = sm !== stable(shared(S)), same = sm === stable(shared(R));
-  if (changed) { S = M; save(true); syncState.dirty = true; }
-  SM.v = nn(r.v) || 0; SM.h = fnv(stable(shared(R)));       // 서버 내용의 지문(이 기기가 서버와 같아졌는지 판단용)
+  if (changed) {
+    const old = S.pads; S = M; save(true); syncState.dirty = true;
+    if (epUp) clearLocalPads();
+    else for (const pid of Object.keys(S.pads)) if (S.pads[pid].del && old[pid] && !old[pid].del && !padQ.includes(pid)) { padCache.delete(pid); IDB.del(pid); }   // 다른 곳에서 지운 연습장 → 이 기기 사본도 정리
+    refreshPadEditors(); refreshPadText();
+  }
+  SM.v = nn(r.v) || 0; SM.h = fnv(stable(shared(R))); SM.ep = R.ep || 0;       // 서버 내용의 지문(이 기기가 서버와 같아졌는지 판단용)
   return { changed, same };
 }
 async function pull() {
@@ -662,8 +681,8 @@ async function pull() {
   try {
     const r = await rpc('yuim_pull', { p_code: SY.code });
     if (r && isObj(r.data)) { const a = adoptRemote(r); changed = a.changed; needPush = !a.same; }
-    else { SM.v = 0; SM.h = ''; }            // 서버에 아직 없음 → 처음 올림
-    SM.at = Date.now(); syncState.err = ''; saveSM();
+    else { SM.v = 0; SM.h = ''; SM.ep = 0; }  // 서버에 아직 없음 → 처음 올림
+    SM.at = Date.now(); syncState.err = ''; saveSM(); padUp.ok = (S.ep || 0) >= (padUp.needEp || 0); if (SM.v) schedulePadUpload(800);
   } catch (e) { syncState.err = syncErr(e); needPush = false; }
   if (needPush) schedulePush(400);
   refreshSyncBadge();
@@ -684,7 +703,7 @@ async function push(keepalive) {
       const body = shared(S), h = fnv(stable(body));
       if (h === SM.h && SM.v) break;         // 서버와 이미 같음
       const r = await rpc('yuim_push', { p_code: SY.code, p_data: body, p_base: SM.v || 0, p_device: DEV }, keepalive);
-      if (r && r.ok) { SM.v = r.v; SM.h = h; SM.at = Date.now(); syncState.err = ''; saveSM(); break; }
+      if (r && r.ok) { SM.v = r.v; SM.h = h; SM.ep = body.ep || 0; SM.at = Date.now(); syncState.err = ''; saveSM(); schedulePadUpload(500); break; }
       if (r && isObj(r.data)) { const a = adoptRemote(r); saveSM(); if (a.same) break; continue; }   // 다른 기기가 먼저 저장함 → 합쳐서 다시
       break;
     }
@@ -692,16 +711,18 @@ async function push(keepalive) {
   finally {
     syncState.busy = false;
     if (syncState.again) { syncState.again = false; if (document.visibilityState === 'hidden') push(true); else schedulePush(800); }
-    if (syncState.dirty && V.name !== 'solve') { syncState.dirty = false; render(); } else refreshSyncBadge();
+    if (syncState.dirty && !quietView()) { syncState.dirty = false; render(); } else refreshSyncBadge();
   }
 }
+const quietView = () => V.name === 'solve' || V.name === 'padEdit';
 function timeStr(ms) { const d = new Date(ms); return (dstr(d) === dstr() ? '' : dstr(d) + ' ') + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
 function refreshSyncBadge() {
   const b = $('#sync'); if (!b) return;
   if (!SY) { b.hidden = true; return; }
   b.hidden = false;
-  b.className = 'sync ' + (syncState.err ? 'err' : syncState.busy || syncState.timer ? 'busy' : 'ok');
-  b.textContent = syncState.err ? '⚠ 오프라인' : syncState.busy || syncState.timer ? '☁ 저장 중' : '☁ 동기화됨';
+  const pend = syncState.busy || syncState.timer || padUp.busy || padQ.length;
+  b.className = 'sync ' + (syncState.err ? 'err' : pend ? 'busy' : 'ok');
+  b.textContent = syncState.err ? '⚠ 오프라인' : pend ? '☁ 저장 중' : '☁ 동기화됨';
   b.title = syncState.err || (SM.at ? '마지막 동기화 ' + timeStr(SM.at) : '');
 }
 function syncCardHTML() {
@@ -713,6 +734,415 @@ function syncCardHTML() {
     <p class="muted small">휴대폰·아이패드·컴퓨터 등 연결 링크로 연 기기들의 기록이 자동으로 합쳐집니다. 아직 채점하지 않은 진행 중인 학습과 화면 밝기 설정은 기기마다 따로예요.</p>
     <div class="row" style="margin-top:10px"><button class="btn sm" data-act="syncNow">지금 동기화</button><button class="btn sm sec" data-act="copyLink">연결 링크 복사</button>${ios && !standalone ? '<button class="btn sm sec" data-act="prepHome">홈 화면에 추가 준비</button>' : ''}</div>
     <details class="more"><summary>이 기기 연결 끊기</summary><p class="tiny" style="margin:6px 0">이 기기에서 열쇠를 지웁니다. 온라인 기록은 그대로 남고, 연결 링크를 다시 열면 이어서 쓸 수 있어요.</p><button class="btn sm sec" data-act="forget">열쇠 지우기</button></details></div>`;
+}
+
+/* ───────── ⑦ 연습장(손글씨·글 메모) — 아이패드에서만 보임 ─────────
+   - 문항 연습장(it-문항번호): 문제를 풀 때 펼쳐서 손글씨로 답을 써 봄. 글 메모는 기존 메모(S.notes)를 같이 씀.
+   - 자유 연습장(pg-…): 제목·글·손글씨로 개념 정리 등.
+   - 목록 정보(S.pads: u=글·제목·삭제의 버전, du=손글씨 버전)는 학습 기록과 함께 동기화. 손글씨 획은 용량이 커서 이 기기 브라우저 DB(IndexedDB)와
+     온라인 보관함(yuim_pad)에 따로 저장하고, 다른 곳(예: 사파리 ↔ 홈 화면 앱)에서 열 때 필요한 것만 받아 옴.
+   - 손글씨 한 장마다 판 번호(u)와 '어느 서버 판을 바탕으로 고쳤는지(b)'를 기억. 서버 함수(yuim_pad_save)는 바탕 판이 지금 서버 판과 같을 때만 저장 →
+     다른 곳에서 고친 최신본을 모르고 덮어쓰지 않음. 거절되면 서버 것을 받아 이 기기에서만 쓴 획을 덧붙여(합집합) 다시 올림 → 쓴 획은 잃지 않음.
+   - 저장본에 ep(초기화·백업 가져오기 시각)를 함께 적어, 초기화 전 손글씨가 서버에 남아 있어도 새 기록과 섞지 않음.
+   - 좌표는 가로 1000칸 기준이라 화면 크기가 달라도 같은 모양으로 다시 그려짐.
+     점은 '앞 점과의 차이'를 짧은 글자로 바꿔 저장(숫자 목록으로 저장할 때보다 약 1/9 크기 → 연습장 한 장에 손글씨 몇천 자). */
+const PADW = 1000, PADH0 = 1400, PADHMAX = 5600, STROKE_MAX = 4000, PAD_BYTES = 600000, PAD_UPMAX = 780000;   // 서버 한도 800,000바이트
+const PEN = ['#1d1b18', '#c0392b', '#1f5fa8'], PEN_NAME = ['검정', '빨강', '파랑'];
+const IDB = (() => {
+  let dbp = null; const mem = new Map(), api = { ok: true };   // IndexedDB를 못 쓰면 이번 실행 동안만 메모리에(ok=false로 알림)
+  const open = () => dbp || (dbp = new Promise((res, rej) => {
+    try {
+      const r = indexedDB.open('yuim', 1);
+      r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains('pads')) r.result.createObjectStore('pads', { keyPath: 'pid' }); };
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error('blocked'));
+    } catch (e) { rej(e); }
+  }));
+  // 같은 저장소를 쓰는 작업은 부른 순서대로 처리됨(IndexedDB 규칙) → '모두 지우기' 뒤에 넣은 것은 지워지지 않음
+  const run = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('pads', mode), q = fn(t.objectStore('pads')); t.oncomplete = () => res(q ? q.result : undefined); t.onerror = t.onabort = () => rej(t.error); }));
+  api.get = pid => run('readonly', s => s.get(pid)).then(r => r || mem.get(pid), () => { api.ok = false; return mem.get(pid); });
+  api.put = rec => run('readwrite', s => s.put(rec)).then(() => { mem.delete(rec.pid); }, () => { api.ok = false; mem.set(rec.pid, rec); });
+  api.del = pid => { mem.delete(pid); return run('readwrite', s => s.delete(pid)).catch(() => { api.ok = false; }); };
+  api.clear = () => { mem.clear(); return run('readwrite', s => s.clear()).catch(() => { api.ok = false; }); };
+  return api;
+})();
+const padCache = new Map();                      // pid → { pid, u: 판 번호, b: 바탕 서버 판, rep: 서버 것과 섞지 말고 덮어쓸 것(백업 가져오기), data }
+let padQ = (() => { try { const a = JSON.parse(localStorage.getItem('yuim.padq') || '[]'); return Array.isArray(a) ? a.filter(x => typeof x === 'string' && PID_RE.test(x)) : []; } catch (e) { return []; } })();
+const savePadQ = () => { try { localStorage.setItem('yuim.padq', JSON.stringify(padQ)); } catch (e) { /* 무시 */ } };
+let padOpen = (() => { try { return localStorage.getItem('yuim.padopen') === '1'; } catch (e) { return false; } })();
+const emptyPad = () => ({ v: 2, h: PADH0, s: [] });
+const Z64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_', Z64I = new Int8Array(128).fill(-1);
+for (let i = 0; i < 64; i++) Z64I[Z64.charCodeAt(i)] = i;
+function encNums(a) {                            // 정수 목록 → 짧은 글자열: 부호를 접고(0,-1,1,-2…→0,1,2,3…) 5비트씩 한 글자, 6번째 비트는 '다음 글자에 이어짐'
+  let s = '';
+  for (const v of a) { let z = v < 0 ? -2 * v - 1 : 2 * v; while (z >= 32) { s += Z64[32 + (z % 32)]; z = Math.floor(z / 32); } s += Z64[z]; }
+  return s;
+}
+function decNums(s) {                            // 위의 반대. 모양이 틀리면 null
+  const out = []; let z = 0, m = 1;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i), x = c < 128 ? Z64I[c] : -1; if (x < 0) return null;
+    z += (x % 32) * m;
+    if (x >= 32) { m *= 32; if (m > 1e9) return null; } else { out.push(z % 2 ? -(z + 1) / 2 : z / 2); z = 0; m = 1; }
+  }
+  return m === 1 ? out : null;
+}
+const zlen = v => { const z = v < 0 ? -2 * v - 1 : 2 * v; return z < 32 ? 1 : z < 1024 ? 2 : z < 32768 ? 3 : z < 1048576 ? 4 : 5; };
+const padBytes = d => d.s.reduce((a, st) => { const p = st.p; let n = 64 + zlen(p[0]) + zlen(p[1]); for (let i = 2; i + 1 < p.length; i += 2) n += zlen(p[i] - p[i - 2]) + zlen(p[i + 1] - p[i - 1]); return a + n; }, 64);   // 서버가 재는 크기 어림(약간 크게)
+const packedBytes = d => (isObj(d) && Array.isArray(d.s) ? d.s : []).reduce((a, st) => a + 64 + (isObj(st) && typeof st.p === 'string' ? st.p.length : isObj(st) && Array.isArray(st.p) ? st.p.length * 12 : 0), 64);
+function packPad(d) {                            // 저장용(지금의 ep를 함께 적음)
+  return { v: 2, e: S.ep || 0, h: d.h, s: d.s.map(st => { const p = st.p, q = [p[0], p[1]]; for (let i = 2; i + 1 < p.length; i += 2) q.push(p[i] - p[i - 2], p[i + 1] - p[i - 1]); return { k: st.k, w: st.w, p: encNums(q) }; }) };
+}
+function unpackPad(d) {                          // 저장본(또는 다른 곳·서버에서 온 것)을 검사하며 풀기. 예전 형식(숫자 목록)도 읽고, 너무 긴 획은 버리지 않고 잘라서 씀
+  const out = emptyPad(); if (!isObj(d)) return out;
+  out.h = Math.min(PADHMAX, Math.max(PADH0, Math.round(nn(d.h) || PADH0)));
+  for (const st of Array.isArray(d.s) ? d.s : []) {
+    if (!isObj(st)) continue;
+    const q = typeof st.p === 'string' ? decNums(st.p) : Array.isArray(st.p) && st.p.every(n => typeof n === 'number' && isFinite(n)) ? st.p.map(n => Math.round(n)) : null;
+    if (!q || q.length < 2 || q.length % 2) continue;
+    const p = [q[0], q[1]]; for (let i = 2; i < q.length; i += 2) p.push(p[i - 2] + q[i], p[i - 1] + q[i + 1]);
+    const k = [0, 1, 2].includes(st.k) ? st.k : 0, w = [3, 5, 9].includes(st.w) ? st.w : 5;
+    for (let i = 0; ; i += (STROKE_MAX - 1) * 2) { out.s.push({ k, w, p: p.slice(i, i + STROKE_MAX * 2) }); if (i + STROKE_MAX * 2 >= p.length) break; }
+  }
+  return out;
+}
+const strokeKey = st => st.k + '|' + st.w + '|' + st.p.join(',');
+const latestU = pid => Math.max((S.pads[pid] || {}).du || 0, (padCache.get(pid) || {}).u || 0);   // 이 기기가 아는 가장 새 손글씨 판
+const newPid = () => 'pg-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const hasPad = id => { const m = S.pads[itemPid(id)]; return !!((PAD_ON && m && m.d && !m.del) || S.notes[id]); };
+function padEntries() {                          // 연습장 목록: 자유 연습장 + 손글씨나 메모가 있는 문항
+  const out = [];
+  for (const pid of Object.keys(S.pads)) {
+    const m = S.pads[pid]; if (m.del) continue;
+    const mu = Math.max(m.u, m.du || 0);
+    if (m.it) { if (!BY[m.it] || (!m.d && !S.notes[m.it])) continue; out.push({ pid, it: m.it, t: BY[m.it].label, u: Math.max(mu, S.notesT[m.it] || 0), d: m.d, x: S.notes[m.it] || '' }); }
+    else out.push({ pid, it: '', t: m.t || '제목 없는 연습장', u: mu, d: m.d, x: m.x || '' });
+  }
+  for (const id of Object.keys(S.notes)) {
+    const m = S.pads[itemPid(id)]; if (!S.notes[id] || !BY[id] || (m && !m.del)) continue;
+    out.push({ pid: itemPid(id), it: id, t: BY[id].label, u: S.notesT[id] || 0, d: false, x: S.notes[id] });
+  }
+  return out.sort((a, b) => b.u - a.u);
+}
+function splitPad(pid, strokes, h) {             // 합치면 한 장에 다 안 들어갈 때: 이 기기에서 쓴 획을 새 자유 연습장으로 따로 보관(잃지 않게)
+  if (!strokes.length) return;
+  const it = pid.startsWith('it-') ? BY[pid.slice(3)] : null, m = S.pads[pid], np = newPid();
+  S.pads[np] = { it: '', t: ('(따로 보관) ' + (it ? it.label : (m && m.t) || '연습장')).slice(0, 80), x: '', c: Date.now(), u: tnow(0), du: 0, d: false, del: false };
+  storePad(np, { v: 2, h, s: strokes });
+  padNotice('split', '손글씨가 한 장에 다 들어가지 않아서, 이 기기에서 쓴 부분을 새 연습장 "(따로 보관)"에 옮겨 두었어요.');
+}
+async function fetchPad(pid) {                   // 온라인 보관함의 최신본 받기 → 이 기기 사본 갱신. 서버 최신본을 모르고 이 기기에서 고친 획이 있으면 합쳐서 새 판으로
+  const ep = S.ep || 0;
+  const r = await rpc('yuim_pad_get', { p_code: SY.code, p_pid: pid });
+  let local = padCache.get(pid) || await IDB.get(pid) || null; if (local && !isObj(local.data)) local = null;
+  if ((S.ep || 0) !== ep) return null;                                             // 그사이 초기화·가져오기 → 이 결과는 버림
+  const m = S.pads[pid], inQ = padQ.includes(pid);
+  if (!r || !isObj(r.data)) return local;                                          // 서버에 아직 없음
+  const ru = nn(r.u) || 0, se = nn(r.data.e) || 0;
+  if (se > ep) { padUp.ok = false; padUp.needEp = Math.max(padUp.needEp || 0, se); setTimeout(pull, 0); return null; }   // 다른 곳에서 초기화·가져오기를 함 → 기록부터 받아 옴
+  if (se < ep) {                                                                    // 서버 것은 초기화·가져오기 전의 옛 손글씨 → 쓰지 않고 이 기기 것으로 덮어씀
+    if (local && inQ && !local.rep) { local.rep = true; padCache.set(pid, local); IDB.put(local); }
+    return local;
+  }
+  if (local) {
+    if (!inQ && local.u >= ru) return local;                                        // 이미 서버와 같음
+    if (inQ && local.rep) return local;                                             // 가져온 백업: 섞지 않고 올릴 때 덮어씀
+    if (inQ && (local.b || 0) === ru) { if (local.u <= ru) { padQ = padQ.filter(x => x !== pid); savePadQ(); } return local; }   // 서버 최신본을 바탕으로 고친 것 → 그대로 올리면 됨
+  }
+  let rec = { pid, u: ru, b: ru, data: r.data };
+  if (local && inQ) {                                                               // 서버 최신본을 모르고 고친 것 → 합침(한쪽에서 지운 획이 되살아날 수는 있음)
+    const srv = unpackPad(r.data), mine = unpackPad(local.data), seen = new Set(srv.s.map(strokeKey));
+    const extra = mine.s.filter(x => !seen.has(strokeKey(x)));
+    let data = r.data;
+    if (extra.length || mine.h > srv.h) {
+      const all = packPad({ h: Math.max(srv.h, mine.h), s: srv.s.concat(extra) });
+      if (packedBytes(all) <= PAD_UPMAX) data = all; else splitPad(pid, extra, mine.h);   // 한 장에 다 안 들어가면 이 기기에서 쓴 부분은 새 연습장으로
+    }
+    const claim = Math.max(local.u, m ? m.du || 0 : 0);                              // 이 기기가 이미 알린 판 번호
+    if (data !== r.data || claim > ru) rec = { pid, u: tnow(Math.max(ru, claim)), b: ru, data };   // 합친 결과를 그보다 큰 새 판으로 올려서 모든 곳이 같은 판을 보게
+    else { padQ = padQ.filter(x => x !== pid); savePadQ(); }                        // 서버 것을 그대로 씀
+  }
+  padCache.set(pid, rec); await IDB.put(rec);
+  if ((S.ep || 0) !== ep) return null;
+  const m2 = S.pads[pid];
+  if (m2 && !m2.del && rec.u > (m2.du || 0)) { m2.du = rec.u; m2.d = Array.isArray(rec.data.s) && rec.data.s.length > 0; save(); }
+  return rec;
+}
+async function loadPad(pid, localOnly) {          // → { rec, stale: 다른 곳의 최신본을 아직 못 받음 }
+  const ep = S.ep || 0;
+  let rec = padCache.get(pid) || await IDB.get(pid) || null;
+  const meta = S.pads[pid];
+  if (rec && !isObj(rec.data)) rec = null;
+  if (rec && (!meta || meta.del)) { padCache.delete(pid); IDB.del(pid); rec = null; }     // 목록 정보가 없으면(초기화·삭제됨) 옛 손글씨는 버림
+  const want = meta && !meta.del ? meta.du || 0 : 0;
+  if (!localOnly && SY && want && (!rec || rec.u < want)) { const r = await fetchPad(pid).catch(() => null); if (r) rec = r; }
+  if ((S.ep || 0) !== ep) return loadPad(pid, localOnly);                          // 그사이 초기화·가져오기 → 새 기록 기준으로 다시
+  if (rec && rec.u) padCache.set(pid, rec);
+  return { rec: rec || { pid, u: 0, b: 0, data: packPad(emptyPad()) }, stale: !!(want && (!rec || rec.u < want)) };
+}
+function storePad(pid, d) {                      // 손글씨 저장(이 기기 DB + 목록 정보 + 올릴 목록) → 새 판 번호 반환
+  const meta = S.pads[pid] || null, prev = padCache.get(pid);
+  const u = tnow(Math.max(prev ? prev.u : 0, meta ? Math.max(meta.du || 0, meta.u || 0) : 0));
+  const rec = { pid, u, b: prev ? prev.b || 0 : 0, data: packPad(d) };
+  if (prev && prev.rep) rec.rep = true;
+  padCache.set(pid, rec); IDB.put(rec);
+  S.pads[pid] = { it: pid.startsWith('it-') ? pid.slice(3) : '', t: meta ? meta.t : '', x: meta ? meta.x : '', c: meta && meta.c ? meta.c : Date.now(), u: meta ? meta.u : 0, du: u, d: d.s.length > 0, del: false };
+  save();
+  if (!padQ.includes(pid)) { padQ.push(pid); savePadQ(); }
+  schedulePadUpload(IDB.ok ? 900 : 300);
+  return u;
+}
+function clearLocalPads() { padCache.clear(); padQ = []; savePadQ(); IDB.clear(); }
+function refreshPadEditors() {                   // 화면에 열린 연습장: 더 새 판이 생겼으면 다시 불러오고, 다른 곳에서 초기화·삭제됐으면 비움
+  padEditors.forEach((ed, pid) => {
+    if (!document.body.contains(ed.host)) return;
+    const m = S.pads[pid];
+    if (!m || m.del) { if (ed.st.baseU || ed.st.d.s.length) ed.reload(true); }
+    else if (latestU(pid) > ed.st.baseU) ed.reload();
+  });
+}
+let padTypedAt = 0;                              // 연습장 글을 마지막으로 입력한 시각(입력하는 중에는 칸을 바꾸지 않게)
+function refreshPadText() {                      // 연습장 편집 화면의 글: 다른 곳에서 바뀌었으면(그 칸에 입력 중이 아니면) 새 내용으로
+  if (V.name !== 'padEdit') return;
+  const pid = V.p.pid || '', m = S.pads[pid];
+  if (pid.startsWith('pg-') && (!m || m.del)) { render(); return; }                // 다른 곳에서 지움·초기화 → '없는 연습장' 안내
+  const pend = padTextPending && padTextPending.pid === pid ? padTextPending : null, tx = $('#padText'), ti = $('#padTitle');
+  const put = (el, v) => {
+    if (!el || v == null || el.value === v) return;
+    const focused = el === document.activeElement; if (focused && Date.now() - padTypedAt < 3000) return;
+    const a = el.selectionStart, b = el.selectionEnd; el.value = v;
+    if (focused) try { el.setSelectionRange(Math.min(a, v.length), Math.min(b, v.length)); } catch (e) { /* 무시 */ }
+  };
+  if (!(pend && pend.x != null)) put(tx, pid.startsWith('it-') ? S.notes[pid.slice(3)] || '' : m ? m.x : null);
+  if (!(pend && pend.t != null) && m) put(ti, m.t);
+}
+const padUp = { busy: false, timer: null, ok: false, needEp: 0 }, padWarned = {};   // ok: 이번에 기록을 받아 온 뒤에만 올림(다른 곳의 초기화를 모른 채 올리지 않게)
+function padNotice(kind, msg) { if (padWarned[kind]) return; padWarned[kind] = 1; toast(msg); }
+function schedulePadUpload(ms) { if (!SY) return; clearTimeout(padUp.timer); padUp.timer = setTimeout(uploadPads, ms == null ? 900 : ms); refreshSyncBadge(); }
+async function uploadPads() {
+  clearTimeout(padUp.timer); padUp.timer = null;
+  if (!SY || !padUp.ok || padUp.busy || !padQ.length) return;
+  if ((SM.ep || 0) !== (S.ep || 0)) return;                                       // 초기화·가져오기한 기록이 아직 서버에 없음 → 기록이 올라간 뒤에(그때 다시 부름)
+  padUp.busy = true; refreshSyncBadge();
+  const ep = S.ep || 0;
+  let again = false, changed = false;
+  const done = pid => { padQ = padQ.filter(x => x !== pid); };
+  const tooBig = pid => { done(pid); padNotice('big', '연습장 하나가 너무 커서 온라인에 올리지 못했어요. 이 기기에는 남아 있어요. 새 연습장에 나눠 써 주세요.'); };
+  try {
+    for (const pid of padQ.slice()) {
+      if ((S.ep || 0) !== ep) { again = true; break; }                              // 그사이 초기화·가져오기 → 처음부터 다시
+      if (!padQ.includes(pid)) continue;
+      let rec = padCache.get(pid) || await IDB.get(pid) || null;
+      if ((S.ep || 0) !== ep) { again = true; break; }
+      const meta = S.pads[pid], del = !!(meta && meta.del);
+      if (rec && !isObj(rec.data)) rec = null;
+      if (del) {                                                                    // 지운 연습장 → 서버 것도 비움(그사이 다른 곳에서 고쳤으면 그냥 둠)
+        if (!rec || !(rec.b || meta.du)) { done(pid); padCache.delete(pid); IDB.del(pid); continue; }
+        rec = { pid, u: meta.u, b: rec.b || 0, data: packPad(emptyPad()) };
+      }
+      if (!rec) { done(pid); continue; }
+      if (!del) padCache.set(pid, rec);
+      if (!rec.rep && rec.b === rec.u) { done(pid); continue; }                     // 이미 서버에 있는 판
+      if (packedBytes(rec.data) > PAD_UPMAX) { tooBig(pid); continue; }
+      const sentU = rec.u;
+      let r;
+      try { r = await rpc('yuim_pad_save', { p_code: SY.code, p_pid: pid, p_u: sentU, p_data: rec.data, p_base: rec.rep ? null : rec.b || 0 }); }
+      catch (e) { if (e && e.server && /invalid data/.test(e.message)) { tooBig(pid); continue; } throw e; }   // 연결 문제 등 → 다음에 다시
+      if ((S.ep || 0) !== ep) { again = true; break; }
+      if (!r) continue;
+      const cm = S.pads[pid], now = padCache.get(pid);                             // 기다리는 사이 바뀌었을 수 있어 다시 읽음
+      if (del) {                                                                    // 지운 그대로일 때만 정리(그사이 되살렸으면 그대로 둠)
+        if (cm && cm.del && cm.u === sentU) { done(pid); padCache.delete(pid); IDB.del(pid); } else again = true;
+        continue;
+      }
+      if (r.ok) {                                                                   // 올라감 → 이 기기 사본의 바탕 판 = 방금 올린 판
+        if (now && now.u >= sentU) { now.b = sentU; delete now.rep; IDB.put(now); }
+        if (!now || now.u <= sentU) done(pid); else again = true;                  // 올리는 사이 더 고쳤으면 그것도 다시
+      } else if (now && now.rep) {                                                  // 가져온 백업: 서버의 옛것과 섞지 않고 더 큰 번호로 다시
+        now.u = tnow(Math.max(nn(r.u) || 0, now.u, cm ? cm.du || 0 : 0)); IDB.put(now);
+        if (cm && !cm.del) { cm.du = Math.max(cm.du || 0, now.u); save(); }
+        again = true; changed = true;
+      } else { await fetchPad(pid); if (padQ.includes(pid)) again = true; changed = true; }   // 다른 곳에서 고친 최신본이 있음 → 받아서 합친 뒤 다시 올림
+    }
+  } catch (e) { /* 연결이 안 되면 다음에 다시(올릴 목록 유지) */ }
+  finally { savePadQ(); padUp.busy = false; refreshSyncBadge(); if (changed) refreshPadEditors(); if (again) schedulePadUpload(400); }
+}
+function strokePath(g, s, minW) {
+  const p = s.p; g.strokeStyle = PEN[s.k] || PEN[0]; g.lineWidth = Math.max(s.w, minW || 0); g.lineCap = 'round'; g.lineJoin = 'round';
+  g.beginPath(); g.moveTo(p[0], p[1]);
+  if (p.length === 2) g.lineTo(p[0] + .1, p[1] + .1);
+  for (let i = 2; i < p.length - 2; i += 2) g.quadraticCurveTo(p[i], p[i + 1], (p[i] + p[i + 2]) / 2, (p[i + 1] + p[i + 3]) / 2);
+  if (p.length >= 4) g.lineTo(p[p.length - 2], p[p.length - 1]);
+  g.stroke();
+}
+function drawPad(cv, d, cssW, live) {             // 종이 바탕(줄) + 획 전부 다시 그리기 → 그리기 도구(좌표=1000칸 기준) 반환
+  const cssH = Math.round(cssW * d.h / PADW);
+  let dpr = Math.min(2, window.devicePixelRatio || 1);
+  if (cssW * cssH * dpr * dpr > 12e6) dpr = Math.max(0.6, Math.sqrt(12e6 / (cssW * cssH)));   // 아주 긴 종이도 그림판이 너무 커지지 않게(아이패드 한도 안쪽)
+  const w = Math.round(cssW * dpr), h = Math.round(cssH * dpr);
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  cv.style.height = cssH + 'px';
+  const g = cv.getContext('2d'), k = dpr * cssW / PADW;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#fffdf8'; g.fillRect(0, 0, w, h);
+  g.setTransform(k, 0, 0, k, 0, 0);
+  g.strokeStyle = '#ebe4d6'; g.lineWidth = 1.5; g.beginPath(); for (let y = 60; y < d.h; y += 60) { g.moveTo(24, y); g.lineTo(PADW - 24, y); } g.stroke();
+  const minW = cssW < 200 ? 1.3 / k : 0;                  // 작은 미리보기에서도 선이 보이도록 최소 굵기
+  d.s.forEach(st => strokePath(g, st, minW)); if (live) strokePath(g, live);
+  return g;
+}
+const padEditors = new Map();                    // pid → 화면에 붙은 편집기
+function mountPads() {
+  if (!PAD_ON) return;
+  for (const [pid, ed] of padEditors) if (!document.body.contains(ed.host)) padEditors.delete(pid);
+  $$('#view [data-padmount]').forEach(host => {
+    if (host.dataset.mounted) return;
+    const box = host.closest('details'); if (box && !box.open) return;        // 접혀 있으면 펼칠 때 붙임
+    host.dataset.mounted = '1'; padEditor(host, host.dataset.padmount);
+  });
+  $$('#view canvas[data-thumb]').forEach(cv => {                            // 목록 미리보기(이 기기에 있는 것만)
+    if (cv.dataset.done) return; cv.dataset.done = '1';
+    loadPad(cv.dataset.thumb, true).then(({ rec, stale }) => { if (stale) { cv.replaceWith(Object.assign(document.createElement('span'), { className: 'padthumb empty', textContent: '☁', title: '다른 곳에서 쓴 손글씨(열면 받아 옴)' })); return; } drawPad(cv, unpackPad(rec.data), 54); });
+  });
+}
+function padEditor(host, pid) {
+  host.innerHTML = `<div class="padbar" role="toolbar" aria-label="연습장 도구">
+      <button type="button" data-pad="pen" class="on">✏︎ 펜</button><button type="button" data-pad="erase">⌫ 지우개</button><span class="padsep"></span>
+      ${PEN.map((c, i) => `<button type="button" data-pad="color" data-v="${i}" class="dot${i ? '' : ' on'}" style="--c:${c}" aria-label="${PEN_NAME[i]}" title="${PEN_NAME[i]}"></button>`).join('')}<span class="padsep"></span>
+      ${[[3, '가늘게'], [5, '보통'], [9, '굵게']].map(([w, t]) => `<button type="button" data-pad="width" data-v="${w}"${w === 5 ? ' class="on"' : ''}>${t}</button>`).join('')}
+      <span class="sp"></span><button type="button" data-pad="undo">↶ 되돌리기</button><button type="button" data-pad="clear">모두 지우기</button></div>
+    <div class="padwrap"><canvas class="padcv" aria-label="손글씨 연습장: 펜이나 손가락으로 쓰세요"></canvas></div>
+    <div class="row" style="margin-top:6px"><span class="tiny padinfo">불러오는 중…</span><span class="sp"></span><button type="button" class="btn sm sec" data-pad="extend">아래로 늘리기</button></div>`;
+  const cv = host.querySelector('canvas'), info = host.querySelector('.padinfo'), wrap = host.querySelector('.padwrap');
+  const st = { tool: 'pen', k: 0, w: 5, d: emptyPad(), undo: [], cur: null, ptr: null, pen: false, ready: false, busy: false, loading: false, stale: false, baseU: 0 };
+  const ed = { host, st }; padEditors.set(pid, ed);
+  const redraw = () => { ed.g = drawPad(cv, st.d, Math.max(200, wrap.clientWidth), st.cur && !st.cur.erase ? st.cur : null); };
+  let raf = 0; const redrawSoon = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; redraw(); }); };
+  ed.redraw = redraw;
+  const say = () => {
+    if (st.stale) { info.innerHTML = '다른 곳에서 고친 최신본을 아직 받지 못했어요(인터넷 연결을 확인해 주세요). 지금 쓰는 것도 저장되고, 나중에 자동으로 합쳐져요. <button type="button" class="link" data-pad="retry">다시 불러오기</button>'; return; }
+    const m = S.pads[pid]; info.textContent = (st.d.s.length ? '자동 저장됨' + (m && m.du ? ' · ' + timeStr(Math.min(m.du, Date.now())) : '') : '아직 쓴 내용이 없어요. 펜이나 손가락으로 써 보세요.') + (IDB.ok ? '' : ' · 이 브라우저는 기기에 저장하지 못해요(인터넷이 연결돼 있어야 온라인에 보관돼요)');
+  };
+  const load = () => { st.loading = true; st.ready = false; return loadPad(pid).then(({ rec, stale }) => {
+    st.loading = false;
+    if (!document.body.contains(host)) return;
+    st.d = unpackPad(rec.data); st.baseU = rec.u; st.undo = []; st.stale = stale;
+    redraw(); st.ready = true; say();
+    if (!stale && latestU(pid) > st.baseU) setTimeout(() => ed.reload(), 0);       // 불러오는 사이 더 새 판이 생김
+  }, () => { st.loading = false; st.ready = true; say(); }); };
+  ed.reload = force => { if (st.busy || st.loading) return; if (st.cur) { if (!force) return; st.cur = null; st.ptr = null; } load(); };
+  // 저장: 그사이 이 기기 사본(합치기 등)이나 다른 곳에 더 새 판이 생겼으면, 그것을 바탕으로 방금 쓴 획만 덧붙임(덮어쓰기 방지)
+  const commit = async added => {
+    const m = S.pads[pid], c = padCache.get(pid);
+    if (m && !m.del && ((c && c.u !== st.baseU) || (!st.stale && (m.du || 0) > st.baseU))) {
+      st.busy = true; st.ready = false; if (added) st.d.s.pop();
+      info.textContent = '최신 내용을 확인하는 중…';
+      const { rec, stale } = await loadPad(pid);
+      st.busy = false; st.ready = true;
+      const m2 = S.pads[pid];
+      if (!m2 || m2.del) { st.d = emptyPad(); st.baseU = 0; st.undo = []; st.stale = false; redraw(); say(); return; }     // 그사이 초기화·삭제됨
+      st.stale = stale;                                                            // 다른 곳의 최신본을 못 받았으면 지금 것에 이어서 저장(올릴 때 서버에서 합쳐짐)
+      if (rec.u !== st.baseU) {                                                    // 더 새 내용으로 바꿈
+        st.d = unpackPad(rec.data); st.baseU = rec.u; st.undo = [];
+        toast('다른 곳에서 고친 연습장을 불러왔어요.' + (added ? ' 방금 쓴 획은 그 위에 덧붙였어요.' : ' 방금 한 작업은 다시 해 주세요.'));
+        if (!added) { redraw(); say(); return; }
+      }
+      if (added) { st.d.s.push(added); st.undo.push({ add: 1 }); }
+      st.baseU = storePad(pid, st.d); redraw(); say(); return;
+    }
+    st.baseU = storePad(pid, st.d);
+    if (!added) redraw();                        // 새 획은 이미 화면에 그려져 있음(큰 연습장도 끊김 없게 전체를 다시 그리지 않음)
+    say();
+  };
+  const unit = e => { const r = cv.getBoundingClientRect(), k = PADW / r.width; return [Math.min(PADW, Math.max(0, Math.round((e.clientX - r.left) * k))), Math.min(st.d.h, Math.max(0, Math.round((e.clientY - r.top) * k)))]; };
+  const eraseAt = (x, y) => { let n = 0; for (let i = st.d.s.length - 1; i >= 0; i--) { const p = st.d.s[i].p; for (let j = 0; j + 1 < p.length; j += 2) { const dx = p[j] - x, dy = p[j + 1] - y; if (dx * dx + dy * dy <= 324) { st.cur.removed.push({ i, s: st.d.s[i] }); st.d.s.splice(i, 1); n++; break; } } } return n; };
+  const end = e => {
+    if (!st.cur || (e && e.pointerId !== st.ptr)) return;                         // 쓰고 있는 펜(손가락)의 신호만
+    const c = st.cur; st.cur = null; st.ptr = null;
+    if (c.erase) { if (c.removed.length) { st.undo.push({ erase: c.removed }); commit(null); } }
+    else { st.d.s.push(c); st.undo.push({ add: 1 }); commit(c); }
+    if (st.undo.length > 100) st.undo.shift();
+  };
+  cv.addEventListener('pointerdown', e => {
+    if (!st.ready || st.busy || st.cur || e.button > 0) return;                 // 이미 쓰는 중이면 다른 손가락·펜은 무시
+    if (e.pointerType === 'pen' && !st.pen) { st.pen = true; cv.style.touchAction = 'pan-y'; }      // 펜을 쓰기 시작하면
+    if (e.pointerType === 'touch' && st.pen) return;                                               //   손가락은 화면 넘기기용
+    e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (x) { /* 무시 */ }
+    const [x, y] = unit(e);
+    if (st.tool === 'erase') { st.ptr = e.pointerId; st.cur = { erase: true, removed: [] }; if (eraseAt(x, y)) redrawSoon(); return; }
+    if (padBytes(st.d) > PAD_BYTES) { toast('이 연습장이 가득 찼어요. 새 연습장을 써 주세요.'); return; }
+    st.ptr = e.pointerId; st.cur = { k: st.k, w: st.w, p: [x, y] };
+    if (ed.g) strokePath(ed.g, st.cur);                                       // 펜을 대기만 해도 점이 보이게
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!st.cur || e.pointerId !== st.ptr) return; e.preventDefault();
+    const [x, y] = unit(e);
+    if (st.cur.erase) { if (eraseAt(x, y)) redrawSoon(); return; }
+    const p = st.cur.p, lx = p[p.length - 2], ly = p[p.length - 1];
+    if (Math.abs(x - lx) + Math.abs(y - ly) < 3) return;
+    p.push(x, y);
+    const g = ed.g; if (g) { g.strokeStyle = PEN[st.cur.k]; g.lineWidth = st.cur.w; g.lineCap = 'round'; g.beginPath(); g.moveTo(lx, ly); g.lineTo(x, y); g.stroke(); }
+    if (p.length >= STROKE_MAX * 2) end(e);                                       // 한 획이 너무 길면 끊어서 저장
+  });
+  cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+  host.addEventListener('click', e => {
+    const b = e.target.closest('[data-pad]'); if (!b) return;
+    const a = b.dataset.pad;
+    if (a === 'retry') { if (!st.busy && !st.loading) load(); return; }
+    if (!st.ready || st.busy) return;
+    const on = (sel, x) => $$(sel, host).forEach(y => y.classList.toggle('on', y === x));
+    if (a === 'pen' || a === 'erase') { st.tool = a; on('[data-pad=pen],[data-pad=erase]', b); }
+    else if (a === 'color') { st.k = +b.dataset.v; st.tool = 'pen'; on('[data-pad=color]', b); on('[data-pad=pen],[data-pad=erase]', $('[data-pad=pen]', host)); }
+    else if (a === 'width') { st.w = +b.dataset.v; on('[data-pad=width]', b); }
+    else if (a === 'undo') { const u = st.undo.pop(); if (!u) return; if (u.add) st.d.s.pop(); else u.erase.slice().reverse().forEach(r => st.d.s.splice(Math.min(r.i, st.d.s.length), 0, r.s)); commit(null); }
+    else if (a === 'clear') { if (!st.d.s.length) return; modal('<h3>손글씨를 모두 지울까요?</h3><p class="muted">이 화면을 벗어나기 전까지는 "되돌리기"로 한 번에 되살릴 수 있어요.</p>', () => { st.undo.push({ erase: st.d.s.map((x, i) => ({ i, s: x })).reverse() }); st.d.s = []; commit(null); }, '모두 지우기'); }
+    else if (a === 'extend') { if (st.d.h >= PADHMAX) { toast('더 늘릴 수 없어요. 새 연습장을 써 주세요.'); return; } st.d.h = Math.min(PADHMAX, st.d.h + 700); commit(null); }
+  });
+  load();
+}
+function padBoxHTML(it) {
+  if (!PAD_ON) return '';
+  return `<details class="padbox"${padOpen ? ' open' : ''}><summary>✏︎ 손글씨 연습장 <span class="tiny">펜·손가락으로 답을 써 보기 · 자동 저장${SY ? ' · 온라인에도 보관' : ''}</span></summary><div data-padmount="${itemPid(it.id)}"></div></details>`;
+}
+let padTextPending = null;                       // 입력 중인 연습장 글(고친 칸만): 화면이 바뀌거나 앱을 닫기 전에 꼭 저장
+function queuePadText(el) {
+  const pid = V.p.pid; if (!pid || !PID_RE.test(pid)) return;
+  padTypedAt = Date.now();
+  if (padTextPending && (padTextPending.pid !== pid || padTextPending.ep !== (S.ep || 0))) flushPadText();
+  if (!padTextPending) padTextPending = { pid, x: null, t: null, ep: S.ep || 0 };
+  if (el.id === 'padTitle') padTextPending.t = el.value; else padTextPending.x = el.value;
+  clearTimeout(padTextT); padTextT = setTimeout(flushPadText, 600);
+}
+function flushPadText() {
+  clearTimeout(padTextT); padTextT = null;
+  const p = padTextPending; padTextPending = null;
+  if (!p || p.ep !== (S.ep || 0)) return;                                          // 그사이 초기화·가져오기 → 그 전에 입력하던 글은 새 기록에 넣지 않음
+  if (p.pid.startsWith('it-')) {
+    if (p.x == null) return;
+    const id = p.pid.slice(3), v = p.x;
+    if ((S.notes[id] || '') !== (v.trim() ? v : '')) { if (v.trim()) S.notes[id] = v; else delete S.notes[id]; S.notesT[id] = tnow(S.notesT[id]); save(); }
+  } else {
+    const m = S.pads[p.pid]; if (!m || m.del) return;
+    const x = p.x == null ? m.x : p.x.slice(0, 20000), t = p.t == null ? m.t : p.t.slice(0, 80);
+    if (x !== m.x || t !== m.t) { m.x = x; m.t = t; m.u = tnow(m.u); save(); }
+  }
+}
+function vPads() {
+  const f = V.p.f || 'all', L = padEntries().filter(e => f === 'all' || (f === 'it' ? e.it : !e.it));
+  return `<div class="stack"><div class="row"><h1 style="font-size:22px">연습장</h1><span class="sp"></span><button class="btn sm" data-act="newPad">＋ 새 연습장</button></div>
+    <p class="muted small">손글씨로 답을 써 보거나 개념을 정리해 두는 곳이에요. 문항을 풀 때 쓴 손글씨와 메모도 여기에 모입니다.${SY ? ' 온라인에도 보관돼요.' : ''}</p>
+    <div class="seg">${[['all', '전체'], ['it', '문항 연습장'], ['pg', '자유 연습장']].map(([k, t]) => `<button class="${f === k ? 'on' : ''}" data-go="pads" data-f="${k}">${t}</button>`).join('')}</div>
+    <div class="card">${L.length ? L.map(e => `<button class="qrow padrow" data-go="padEdit" data-pid="${e.pid}">${e.d ? `<canvas class="padthumb" data-thumb="${e.pid}" width="54" height="76" aria-hidden="true"></canvas>` : '<span class="padthumb empty" aria-hidden="true">✎</span>'}<span class="qt">${esc(e.t)}<span class="tiny" style="display:block;font-weight:400">${e.it ? '<span class="chip" style="margin-right:4px">문항</span>' : ''}${esc(e.x.slice(0, 70))}${e.x.length > 70 ? '…' : ''}</span></span><span class="tiny num">${e.u ? esc(timeStr(Math.min(e.u, Date.now()))) : ''}</span></button>`).join('')
+      : '<div class="empty">아직 연습장이 없어요. ＋ 새 연습장을 누르거나, 문항을 풀 때 화면 아래 ✏︎ 손글씨 연습장을 펼쳐 써 보세요.</div>'}</div></div>`;
+}
+function vPadEdit() {
+  const pid = V.p.pid; if (!pid || !PID_RE.test(pid)) return vPads();
+  const m = S.pads[pid], it = pid.startsWith('it-') ? BY[pid.slice(3)] : null;
+  if (pid.startsWith('it-') && !it) return '<div class="card empty">문항을 찾을 수 없어요. <button class="link" data-go="pads">연습장 목록</button></div>';
+  if (pid.startsWith('pg-') && (!m || m.del)) return '<div class="card empty">지워졌거나 없는 연습장이에요. <button class="link" data-go="pads">연습장 목록</button></div>';
+  const head = it ? `<div class="row"><button class="btn sm sec" data-go="pads">← 연습장</button><b>${esc(it.label)}</b><span class="sp"></span><button class="btn sm sec" data-act="open" data-id="${it.id}">문항 다시 풀기</button></div>`
+    : `<div class="row"><button class="btn sm sec" data-go="pads">← 연습장</button><input type="text" id="padTitle" value="${esc(m.t || '')}" placeholder="제목 (예: 비고츠키 정리)" maxlength="80" style="flex:1;min-width:150px"><button class="btn sm sec" data-act="padDelete" data-pid="${pid}" style="color:var(--bad)">삭제</button></div>`;
+  return `<div class="stack">${head}
+    <div class="card"><div class="lab">글 메모${it ? ' <span class="tiny">(문항 채점 화면의 메모와 같아요)</span>' : ' <span class="tiny">(최대 2만 자)</span>'}</div><textarea id="padText" placeholder="${it ? '이 문항에서 기억할 것' : '자유롭게 적어 두세요'}"${it ? '' : ' maxlength="20000"'} style="min-height:110px">${esc(it ? (S.notes[it.id] || '') : (m.x || ''))}</textarea></div>
+    <div class="card"><div class="lab">손글씨</div><div data-padmount="${pid}"></div></div></div>`;
 }
 
 /* ───────── 이벤트 ───────── */
@@ -762,9 +1192,30 @@ const ACT = {
   old(el) { S.old = el.dataset.v === '1'; S.setT.old = tnow(S.setT.old); S.today = null; save(); render(); },
   hideT(el) { S.hideT = el.dataset.v === '1'; S.setT.hideT = tnow(S.setT.hideT); save(); render(); },
   theme(el) { S.theme = el.dataset.v; save(); applyTheme(); render(); },
-  export() { const b = new Blob([JSON.stringify(S)], { type: 'application/json' }), a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `유아임용_학습기록_${dstr()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); },
-  reset() { modal(`<h3>학습 기록을 모두 지울까요?</h3><p class="muted">풀이 점수, 메모, 고친 답안, 모의고사 기록이 전부 사라지고 되돌릴 수 없습니다.${SY ? ' <b>연결된 다른 기기의 기록도 함께 지워집니다.</b>' : ''} 먼저 "파일로 내보내기"를 해 두길 권합니다.</p>`, () => { clearTimeout(deb); ss = null; cz = null; const th = S.theme, ep0 = S.ep; S = DEF(); S.theme = th; S.ep = tnow(ep0); const ok = save(); applyTheme(); go('home'); toast(ok ? '기록을 초기화했어요.' : '초기화한 내용을 저장하지 못했어요.'); }, '모두 지우기'); },
+  async export() {
+    flushPadText();
+    const padData = {}; let missing = 0;
+    for (const pid of Object.keys(S.pads)) {
+      const m = S.pads[pid]; if (m.del || !m.d) continue;
+      let rec = padCache.get(pid) || await IDB.get(pid);
+      if ((!rec || rec.u < (m.du || 0)) && SY) rec = (await fetchPad(pid).catch(() => null)) || rec;
+      if (rec && rec.u >= (m.du || 0)) padData[pid] = { u: rec.u, data: rec.data }; else missing++;
+    }
+    const b = new Blob([JSON.stringify(Object.assign({}, S, { padData }))], { type: 'application/json' }), a = document.createElement('a');
+    a.href = URL.createObjectURL(b); a.download = `유아임용_학습기록_${dstr()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    if (missing) toast(`손글씨 ${missing}개는 받지 못해 백업에 빠졌어요. 인터넷에 연결한 뒤 다시 내보내 주세요.`);
+  },
+  reset() { modal(`<h3>학습 기록을 모두 지울까요?</h3><p class="muted">풀이 점수, 메모, 고친 답안, 모의고사 기록이 전부 사라지고 되돌릴 수 없습니다.${SY ? ' <b>연결된 다른 기기의 기록도 함께 지워집니다.</b>' : ''} 먼저 "파일로 내보내기"를 해 두길 권합니다.</p>`, () => { clearTimeout(deb); ss = null; cz = null; const th = S.theme, ep0 = S.ep; S = DEF(); S.theme = th; S.ep = tnow(ep0); clearLocalPads(); const ok = save(); applyTheme(); go('home'); toast(ok ? '기록을 초기화했어요.' : '초기화한 내용을 저장하지 못했어요.'); }, '모두 지우기'); },
   cloze() { startCloze(); },
+  newPad() { const pid = 'pg-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); S.pads[pid] = { it: '', t: '', x: '', c: Date.now(), u: tnow(0), du: 0, d: false, del: false }; save(); go('padEdit', { pid }); },
+  padDelete(el) {
+    const pid = el.dataset.pid, m = S.pads[pid]; if (!m) return;
+    modal('<h3>이 연습장을 지울까요?</h3><p class="muted">글과 손글씨가 모두 지워지고 되돌릴 수 없어요.' + (SY ? ' 연결된 다른 기기에서도 지워집니다.' : '') + '</p>', () => {
+      const prev = padCache.get(pid), tomb = { pid, u: prev ? prev.u : 0, b: prev ? prev.b || 0 : 0, data: packPad(emptyPad()) };
+      S.pads[pid] = { it: '', t: '', x: '', c: m.c, u: tnow(Math.max(m.u, m.du || 0)), du: m.du, d: false, del: true }; padCache.set(pid, tomb); IDB.put(tomb);
+      if (!padQ.includes(pid)) { padQ.push(pid); savePadQ(); } save(); schedulePadUpload(800); go('pads'); toast('연습장을 지웠어요.');
+    }, '지우기');
+  },
   syncNow() { if (!SY) return; toast('동기화하는 중…'); pull().then(() => push()).then(() => { render(); toast(syncState.err ? '동기화하지 못했어요: ' + syncState.err : '동기화했어요.'); }); },
   copyLink() {
     if (!SY) return;
@@ -786,10 +1237,11 @@ document.addEventListener('click', e => {
   if (g) { if (ss && V.name === 'solve') { collect(); persist(); } const p = Object.assign({}, g.dataset); delete p.go; go(g.dataset.go, p); return; }
   const a = e.target.closest('[data-act]'); if (a && ACT[a.dataset.act]) { e.preventDefault(); ACT[a.dataset.act](a, e); }
 });
-let deb = null;
+let deb = null, padTextT = null;
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'q') { V.p.q = t.value; clearTimeout(deb); deb = setTimeout(() => { const r = $('#qres'); if (r) r.innerHTML = searchHTML(V.p.q); }, 200); return; }
+  if (t.id === 'padText' || t.id === 'padTitle') { queuePadText(t); return; }
   if (t.matches && t.matches('textarea[data-k]')) { const c = $('#cnt'); if (c) c.textContent = t.value.length + '자'; clearTimeout(deb); deb = setTimeout(() => { if (ss && V.name === 'solve') { collect(); persist(); } }, 900); }
 });
 document.addEventListener('change', e => {
@@ -803,7 +1255,10 @@ document.addEventListener('change', e => {
       const apply = () => {
         const next = sanitize(d); next.ep = tnow(S.ep);          // 가져온 기록이 모든 기기의 기준이 됨
         try { localStorage.setItem(KEY, JSON.stringify(next)); } catch (x) { toast('저장 공간이 부족하거나 저장이 막혀 있어 가져오지 못했어요. 기존 기록은 그대로입니다.'); return; }
-        clearTimeout(deb); ss = null; cz = null; S = next; applyTheme(); go('home'); toast('기록을 가져왔어요.'); if (SY) schedulePush(300);
+        clearTimeout(deb); ss = null; cz = null; S = next;
+        clearLocalPads();
+        if (isObj(d.padData)) { let t0 = S.ep; for (const pid of Object.keys(d.padData)) { const r = d.padData[pid], m = S.pads[pid]; if (!PID_RE.test(pid) || !isObj(r) || !isObj(r.data) || !m || m.del) continue; const u = t0 = tnow(t0), pd = unpackPad(r.data), rec = { pid, u, b: 0, rep: true, data: packPad(pd) }; padCache.set(pid, rec); IDB.put(rec); m.du = u; m.d = pd.s.length > 0; if (!padQ.includes(pid)) padQ.push(pid); } savePadQ(); save(true); }
+        applyTheme(); go('home'); toast('기록을 가져왔어요.'); if (SY) { schedulePush(300); schedulePadUpload(1500); }
       };
       if (SY) modal('<h3>이 파일의 기록으로 바꿀까요?</h3><p class="muted">지금 기록 대신 파일의 기록을 쓰고, <b>연결된 다른 기기도 같은 기록으로 바뀝니다.</b></p>', apply, '바꾸기');
       else apply();
@@ -812,17 +1267,21 @@ document.addEventListener('change', e => {
   }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#layer').innerHTML) { const L = $('#layer'); if (L._close) L._close(); else { L.innerHTML = ''; L.onclick = null; } } if (e.key === 'Enter' && !e.isComposing && cz && e.target.matches && e.target.matches('input[data-cz]')) { e.preventDefault(); (cz.shown ? ACT.czNext : ACT.czCheck)(); } });
-window.addEventListener('beforeunload', () => { if (ss && V.name === 'solve') { collect(); persist(); } });
+window.addEventListener('beforeunload', () => { flushPadText(); if (ss && V.name === 'solve') { collect(); persist(); } });
+// 연습장 접기/펼치기 상태는 이 기기에만 기억, 펼칠 때 편집기를 붙임
+document.addEventListener('toggle', e => { const d = e.target; if (!d || !d.classList || !d.classList.contains('padbox')) return; padOpen = d.open; try { localStorage.setItem('yuim.padopen', d.open ? '1' : '0'); } catch (x) { /* 무시 */ } if (d.open) mountPads(); }, true);
+let rzT = null; window.addEventListener('resize', () => { clearTimeout(rzT); rzT = setTimeout(() => padEditors.forEach(ed => { if (document.body.contains(ed.host)) ed.redraw(); }), 200); });
 
+$$('.padbtn').forEach(b => { b.hidden = !PAD_ON; });
 applyTheme(); render();
 if (SY) {
-  const syncView = () => pull().then(ch => { if (ch && V.name !== 'solve') render(); });
+  const syncView = () => pull().then(ch => { if (ch && !quietView()) render(); });
   if (SY.memOnly) setTimeout(() => toast('이 브라우저가 저장을 막고 있어요. 사생활 보호 모드를 끄지 않으면 열쇠와 기록을 기억하지 못합니다.'), 400);
   else if (SY.just) setTimeout(() => toast('이 기기가 연결됐어요. 기록이 자동으로 합쳐집니다.'), 400);
   syncView();
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncView(); else if (syncState.timer) push(true); });
-  window.addEventListener('pagehide', () => { if (syncState.timer) push(true); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncView(); else { flushPadText(); uploadPads(); padUp.ok = false; if (syncState.timer) push(true); } });
+  window.addEventListener('pagehide', () => { flushPadText(); uploadPads(); padUp.ok = false; if (syncState.timer) push(true); });
   setInterval(() => { if (document.visibilityState === 'visible' && !syncState.busy) syncView(); }, 5 * 60 * 1000);
 }
-window.__yuim = { merge: mergeState, shared, sanitize, stable, fnv, state: () => S, dev: DEV };   // 점검용(동작에는 영향 없음)
+window.__yuim = { merge: mergeState, shared, sanitize, stable, fnv, state: () => S, dev: DEV, pad: { cache: pid => padCache.get(pid), q: () => padQ.slice() } };   // 점검용(동작에는 영향 없음)
 })();

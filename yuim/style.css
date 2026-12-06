@@ -181,3 +181,22 @@ details.more summary{cursor:pointer;font-size:13.5px;color:var(--info);font-weig
 .sync.busy{color:var(--info)}
 .sync.err{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 40%,transparent)}
 @media (max-width:760px){.sync{margin-left:auto}}
+
+/* 연습장 */
+.padbtn{background:none;border:1px solid var(--line);border-radius:99px;padding:3px 10px;font-size:12.5px;font-weight:700;color:var(--ink2);cursor:pointer;white-space:nowrap}
+.padbtn:hover{border-color:var(--acc);color:var(--acc)}
+@media (max-width:760px){.padbtn{margin-left:auto}.padbtn:not([hidden]) ~ .sync{margin-left:0}.padbtn[hidden] ~ .sync{margin-left:auto}}
+.padbox{margin-top:16px;border-top:1px dashed var(--line);padding-top:12px}
+.padbox > summary{cursor:pointer;font-weight:700;color:var(--info);list-style-position:inside}
+.padbox[open] > summary{margin-bottom:10px}
+.padbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px}
+.padbar button{background:var(--surf);border:1px solid var(--line);border-radius:9px;padding:6px 10px;font-size:13.5px;font-weight:600;cursor:pointer;min-height:38px;color:var(--ink)}
+.padbar button.on{border-color:var(--acc);color:var(--acc);background:var(--acc-soft)}
+.padbar .dot{width:38px;padding:0;position:relative;background:#fffdf8}
+.padbar .dot::after{content:'';position:absolute;inset:9px;border-radius:50%;background:var(--c)}
+.padsep{width:1px;height:24px;background:var(--line)}
+.padwrap{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fffdf8}
+.padcv{display:block;width:100%;touch-action:none;cursor:crosshair}
+.padrow{align-items:center}
+.padthumb{width:54px;height:76px;border:1px solid var(--line);border-radius:6px;background:#fffdf8;flex:none}
+.padthumb.empty{display:inline-flex;align-items:center;justify-content:center;color:var(--ink3);font-size:20px;background:var(--surf2)}

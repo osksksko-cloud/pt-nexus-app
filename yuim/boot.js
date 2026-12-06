@@ -34,6 +34,7 @@
 
   function lock(msg) {
     const tabs = document.getElementById('tabs'); if (tabs) tabs.innerHTML = '';
+    document.querySelectorAll('.padbtn').forEach(b => { b.hidden = true; });       // 잠금 화면에서는 연습장 버튼 숨김
     view().innerHTML = `<div class="card" style="max-width:520px;margin:24px auto">
       <div class="eyebrow">잠긴 학습웹</div><h1 style="font-size:22px;margin:6px 0 10px">유아임용 트레이너</h1>
       ${msg ? `<div class="notice bad" style="margin-bottom:12px">${esc(msg)}</div>` : ''}
