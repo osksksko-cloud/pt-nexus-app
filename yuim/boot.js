@@ -5,6 +5,7 @@
    3) 열쇠가 있으면 기록 동기화 코드(window.YSYNC)를 계산합니다.
       코드는 열쇠에서 한 방향(SHA-256)으로만 계산되므로, 코드를 알아도 열쇠는 알 수 없습니다.
    4) 마지막으로 app.js 를 불러옵니다.
+   5) 인터넷판은 파일 목록(offline.json)을 읽어 오프라인 도우미(sw.js)를 등록합니다 → 한 번 연 뒤에는 인터넷이 없어도 열립니다.
    - 이 컴퓨터 전용판(data/questions.js 가 먼저 실린 경우)은 잠금 없이 열리고, 열쇠가 있을 때만 동기화합니다. */
 (function () {
   'use strict';
@@ -46,6 +47,7 @@
     document.getElementById('keyGo').onclick = () => {
       const k = keyFrom(document.getElementById('keyIn').value);
       if (!k) { document.getElementById('keyErr').textContent = '연결 링크 전체를 붙여 넣었는지 확인해 주세요.'; return; }
+      document.getElementById('keyGo').disabled = true;      // 확인하는 동안 다시 누르지 못하게
       del(SK); just = true;
       if (set(KK, k)) { memKey = null; memOnly = false; } else { memKey = k; memOnly = true; }
       start().catch(e => fail((e && e.message) || String(e)));
@@ -61,7 +63,33 @@
     s.onload = res; s.onerror = () => rej(new Error(src + ' 파일을 불러오지 못했어요.')); document.body.appendChild(s);
   });
 
+  // 인터넷판의 파일 목록: { ver, total, files: { '경로': '내용 지문' } }. 잠긴 파일은 '경로?h=지문'으로 받아서, 내용이 같으면 기기에 둔 사본을 그대로 씀
+  let OFF = null;
+  const HASH_RE = /^[0-9a-f]{16,64}$/;
+  const withVer = p => (OFF && typeof OFF.files[p] === 'string' && HASH_RE.test(OFF.files[p])) ? p + '?h=' + OFF.files[p] : p + (VER ? '?v=' + VER : '');
+  async function loadManifest() {
+    if (!VER || OFF) return;
+    try { const r = await fetch('offline.json?v=' + VER); if (r.ok) { const j = await r.json(); if (j && j.files && typeof j.files === 'object') OFF = j; } }
+    catch (e) { /* 목록이 없어도 열 수는 있음(오프라인 저장만 안 됨) */ }
+  }
+  function setupOffline() {
+    if (!VER || !OFF || !('serviceWorker' in navigator) || !window.isSecureContext) return;
+    if (OFF.sw === false) {                                  // 배포 쪽에서 오프라인 기능을 끈 경우: 도우미와 사본 정리
+      const had = !!navigator.serviceWorker.controller, jobs = [navigator.serviceWorker.getRegistration().then(r => r && r.unregister()).catch(() => {})];
+      if (window.caches) jobs.push(caches.delete('yuim-core-v1').catch(() => {}), caches.delete('yuim-data-v1').catch(() => {}));
+      Promise.all(jobs).then(() => {                       // 지금 화면을 붙잡고 있던 도우미는 새로 고쳐야 떨어짐(한 번만)
+        let once = false; try { once = sessionStorage.getItem('yuim.swoff') === '1'; sessionStorage.setItem('yuim.swoff', '1'); } catch (e) { once = true; }
+        if (had && !once) location.reload();
+      });
+      return;
+    }
+    try { const reg = navigator.serviceWorker.register('sw.js'); reg.catch(() => {}); window.YOFF = { ver: OFF.ver, total: OFF.total, files: OFF.files, reg }; }
+    catch (e) { /* 등록이 막힌 브라우저: 오프라인 저장 없이 그대로 씀 */ }
+  }
+
+  let runNo = 0;                                             // 가장 나중에 시작한 열기만 결과를 반영(먼저 시작한 것이 늦게 끝나도 무시)
   async function start() {
+    const my = ++runNo, old = () => my !== runNo;
     const k = memKey || get(KK);
     if (k && !KEY_RE.test(k)) { del(KK); memKey = null; return lock('저장된 열쇠의 형식이 맞지 않아요. 연결 링크를 다시 열어 주세요.'); }
     const hasCrypto = !!(window.crypto && crypto.subtle);
@@ -69,24 +97,50 @@
       if (!k) return lock();
       if (!hasCrypto) return fail('이 브라우저는 잠긴 데이터를 풀 수 없어요. 최신 사파리나 크롬으로 열어 주세요.');
       const key = await crypto.subtle.importKey('raw', unb64u(k), 'AES-GCM', false, ['decrypt']);
+      await loadManifest();
+      const sha = async b => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', b))).map(x => x.toString(16).padStart(2, '0')).join('');
       const dec = async p => {
-        const r = await fetch(p + (VER ? '?v=' + VER : ''));
+        const h = OFF && typeof OFF.files[p] === 'string' && HASH_RE.test(OFF.files[p]) ? OFF.files[p] : '';
+        const r = await fetch(withVer(p));
         if (!r.ok) throw new Error(p + ' (HTTP ' + r.status + ')');
         const b = new Uint8Array(await r.arrayBuffer());
-        return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.subarray(0, 12) }, key, b.subarray(12));
+        try { return await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.subarray(0, 12) }, key, b.subarray(12)); }
+        catch (e) {                                          // 받은 파일이 목록과 다르면(다른 판·깨진 파일) 열쇠 문제가 아님
+          if (e && e.name === 'OperationError' && h && (await sha(b)).slice(0, h.length) !== h) throw new Error('받은 파일이 목록과 달라요 (' + p + '). 잠시 뒤 다시 열어 주세요.');
+          throw e;
+        }
       };
-      let buf;
-      try {
-        if (typeof DecompressionStream === 'function') {
-          const z = await dec('data/questions.gz.bin');
-          buf = await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-        } else buf = await dec('data/questions.bin');
-      } catch (e) {
-        if (e && e.name === 'OperationError') { del(KK); del(SK); memKey = null; return lock('열쇠가 맞지 않아요. 연결 링크를 다시 확인해 주세요.'); }
-        throw e;
+      const DATA_FILES = ['data/questions.gz.bin', 'data/questions.bin'];
+      const openData = async () => {
+        if (typeof DecompressionStream !== 'function') return dec(DATA_FILES[1]);
+        const z = await dec(DATA_FILES[0]);
+        return new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+      };
+      let buf = null;
+      try { buf = await openData(); }
+      catch (e) {
+        if (!e || e.name !== 'OperationError') throw e;
+        if (OFF) {                                           // 기기에 둔 사본이 다른 열쇠 때의 것일 수 있음 → 서버의 지금 목록으로 한 번 더 확인
+          let live = null;
+          try { const r = await fetch('offline.json?nosw=' + Date.now(), { cache: 'no-store' }); if (r.ok) live = await r.json(); } catch (x) { live = null; }
+          if (old()) return;
+          if (!live || !live.files || typeof live.files !== 'object') return lock('이 기기에 저장해 둔 문제를 지금 열쇠로 풀 수 없어요. 인터넷에 연결한 뒤 다시 열어 주세요. (열쇠는 지우지 않았어요)');
+          if (DATA_FILES.some(p => live.files[p] !== OFF.files[p])) {
+            OFF = live;
+            try { buf = await openData(); } catch (e2) { if (!e2 || e2.name !== 'OperationError') throw e2; }
+          }
+        }
+        if (old()) return;
+        if (!buf) {                                          // 이번에 확인한 그 열쇠만 지움
+          if (get(KK) === k) { del(KK); del(SK); }
+          if (memKey === k) memKey = null;
+          return lock('열쇠가 맞지 않아요. 연결 링크를 다시 확인해 주세요.');
+        }
       }
+      if (old()) return;
       window.YDB = JSON.parse(new TextDecoder().decode(buf));
       window.YENC = { dec };                                 // app.js가 기출 그림을 풀 때 사용
+      setupOffline();
     }
     if (k && hasCrypto) {                                    // 기록 동기화 준비
       const custom = get(SK);
@@ -96,5 +150,7 @@
     }
     await loadScript('app.js');
   }
+  // 이미 열려 있는 화면에서 주소만 연결 링크로 바꾼 경우(주소 뒤 #k=… 만 달라짐)에도 새 열쇠로 다시 열기
+  window.addEventListener('hashchange', () => { if (keyFrom(location.hash)) location.reload(); });
   start().catch(e => fail((e && e.message) || String(e)));
 })();

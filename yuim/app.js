@@ -318,7 +318,7 @@ function vHome() {
   const src = { 기출: 0, 변형: 0, 모의: 0 }; ITEMS.forEach(i => { if (i.ready) src[i.src]++; });
   const resume = S.cur ? `<div class="card" style="border-color:var(--acc)"><div class="row"><div><div class="eyebrow">진행 중</div><b>${esc(S.cur.title)}</b> <span class="muted small">${S.cur.i + 1}/${S.cur.ids.length}</span></div><span class="sp"></span><button class="btn sm sec" data-act="dropCur">버리기</button><button class="btn sm" data-act="resume">이어서 하기</button></div></div>` : '';
   if (!readyCount()) return `<div class="card empty"><b>문제 DB를 준비하는 중입니다.</b><p>기출 문항 분석이 끝나면 여기에 오늘의 문제가 나타납니다.</p></div>`;
-  return `<div class="stack">${resume}
+  return `<div class="stack">${resume}${offHintHTML()}
   <div class="hero">
     <div class="card">
       <div class="eyebrow">오늘의 문제 · ${esc(dstr())}</div>
@@ -471,6 +471,7 @@ function vStats() {
 function vSet() {
   return `<div class="stack"><h1 style="font-size:22px">설정</h1>
     ${syncCardHTML()}
+    ${offCardHTML()}
     <div class="card"><div class="eyebrow">하루 목표</div><div class="seg" style="margin-top:8px">${[2, 4, 6, 8].map(n => `<button class="${S.goal === n ? 'on' : ''}" data-act="goal" data-n="${n}">${n}문항 (${n * 5}점)</button>`).join('')}</div><p class="tiny" style="margin-top:6px">문항 하나에 10~15분쯤 걸립니다.</p></div>
     <div class="card"><div class="eyebrow">시험일</div><input type="date" id="exDate" value="${esc(S.examDate)}" style="max-width:220px;margin-top:8px"><p class="tiny" style="margin-top:6px">2028학년도 1차 시험일은 아직 공고 전입니다. 최근 시험이 11월 첫째 토요일 무렵이라 임시로 넣어 둔 날짜이니, 시·도교육청 공고가 나오면 고쳐 주세요.</p></div>
     <div class="card"><div class="row"><div><div class="eyebrow">구 교육과정 물음</div><p class="muted small">2018~2020학년도 기출 가운데 폐지된 이전 누리과정 문구를 묻는 물음을 채점에 포함합니다.</p></div><span class="sp"></span><div class="seg"><button class="${!S.old ? 'on' : ''}" data-act="old" data-v="0">제외</button><button class="${S.old ? 'on' : ''}" data-act="old" data-v="1">포함</button></div></div></div>
@@ -1153,8 +1154,145 @@ function vPadEdit() {
     <div class="card"><div class="lab">손글씨</div><div data-padmount="${pid}"></div></div></div>`;
 }
 
+/* ───────── ⑧ 인터넷 없이 쓰기(인터넷판 전용) ─────────
+   - 오프라인 도우미(sw.js)가 기기에 둔 사본을 꺼내 줌. 사본을 '언제 어떤 판으로 둘지'는 여기서 정함.
+   - 화면 파일: 지금 판의 파일이 모두 기기에 있을 때만 첫 화면 사본을 이 판으로 바꿈(offCommit) → 사본끼리 판이 섞이지 않음.
+   - 잠긴 문제 그림 전체: 사용자가 버튼을 눌렀을 때만 내려받음(용량이 커서). 한 번 켜 두면 문항이 바뀔 때 바뀐 파일만 저절로 받음.
+     받은 내용의 지문(SHA-256)이 파일 목록과 같을 때만 사본으로 남김. 사본은 인터넷에 올라가 있는 것과 같은 '잠긴 파일'. */
+const YOFF = window.YOFF || null;
+const OFF_CORE = 'yuim-core-v1', OFF_DATA = 'yuim-data-v1';
+const OFF_VER = ((document.querySelector('script[data-ver]') || {}).dataset || {}).ver || '';
+const OFF_HASH = /^[0-9a-f]{16,64}$/;
+const offGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const offSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* 무시 */ } };
+const off = { sup: !!(YOFF && OFF_VER && window.caches && navigator.serviceWorker && window.crypto && crypto.subtle) && !(SY && SY.memOnly), on: offGet('yuim.off') === '1', busy: false, n: 0, N: 0, err: '', ready: false, latest: false };
+const offBase = new URL('./', document.baseURI).href;
+const offSha = async buf => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', buf))).map(b => b.toString(16).padStart(2, '0')).join('');
+const offCoreUrls = () => ['boot.js', 'style.css', 'app.js', 'offline.json'].map(f => offBase + f + '?v=' + OFF_VER).concat(offBase + 'icon-180.png');
+function offWant() {                              // 이 기기에 있어야 할 잠긴 파일(그림 전부 + 문제 데이터): [주소, 지문]
+  const f = YOFF.files, L = Object.keys(f).filter(p => p.startsWith('img/'));
+  L.push(typeof DecompressionStream === 'function' ? 'data/questions.gz.bin' : 'data/questions.bin');
+  return L.filter(p => OFF_HASH.test(f[p])).map(p => [offBase + p + '?h=' + f[p], f[p]]);
+}
+const offMB = () => YOFF && YOFF.total ? Math.max(1, Math.round(YOFF.total / 1048576)) : 26;
+const offVerOf = html => (String(html).match(/data-ver="(\d+)"/) || [])[1] || '';
+function offPaint() { const el = $('#offBox'); if (el) el.innerHTML = offBoxHTML(); }
+const offLock = fn => (navigator.locks && navigator.locks.request ? navigator.locks.request('yuim-off', fn) : fn());   // 여러 화면이 동시에 사본을 바꾸지 않게 줄 세움
+const OFF_TYPES = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', png: 'image/png', json: 'application/json; charset=utf-8' };
+const OFF_DATA_FILES = ['data/questions.gz.bin', 'data/questions.bin'];
+// 기기에 둔 화면 파일이 '지금 판'의 것인지 내용 지문으로 확인. fill=true면 빠지거나 다른 것은 새로 받아 채움
+async function offCoreVerify(core, fill) {
+  const mu = offBase + 'offline.json?v=' + OFF_VER;
+  let mr = await core.match(mu), mtxt = mr ? await mr.text() : null;
+  if (mtxt == null) { if (!fill) return false; const f = await fetch(mu, { cache: 'no-cache' }); if (!f.ok) return false; mtxt = await f.text(); }
+  let m = null; try { m = JSON.parse(mtxt); } catch (e) { m = null; }
+  if (!m || m.ver !== OFF_VER || !isObj(m.files)) { if (mr) await core.delete(mu); return false; }       // 다른 판의 목록이 이 주소에 들어가 있음 → 버림
+  if (OFF_DATA_FILES.some(p => m.files[p] !== YOFF.files[p])) return false;                               // 지금 화면이 쓰는 목록과 다른 판
+  if (!mr) await core.put(mu, new Response(mtxt, { headers: { 'Content-Type': OFF_TYPES.json } }));
+  for (const f of ['boot.js', 'style.css', 'app.js', 'icon-180.png']) {
+    const u = offBase + f + (f === 'icon-180.png' ? '' : '?v=' + OFF_VER), h = m.files[f];
+    if (!OFF_HASH.test(h || '')) return false;
+    const hit = await core.match(u);
+    if (hit && (await offSha(await hit.arrayBuffer())).slice(0, h.length) === h) continue;
+    if (hit) await core.delete(u);                                                                       // 다른 판의 내용 → 버림
+    if (!fill) return false;
+    const x = await fetch(u + (u.includes('?') ? '&' : '?') + 'nosw=' + Date.now(), { cache: 'no-store' }); if (!x.ok) return false;
+    const buf = await x.arrayBuffer();
+    if ((await offSha(buf)).slice(0, h.length) !== h) return false;                                      // 서버에 이미 더 새 판이 올라옴
+    await core.put(u, new Response(buf, { headers: { 'Content-Type': OFF_TYPES[f.split('.').pop()] } }));
+  }
+  return true;
+}
+async function offCoreOK() {                      // 기기에 둔 첫 화면 사본이 지금 판이고, 그 판의 화면 파일이 모두(내용까지) 맞는지
+  const core = await caches.open(OFF_CORE), idx = await core.match(offBase);
+  if (!idx || offVerOf(await idx.text()) !== OFF_VER) return false;
+  return offCoreVerify(core, false);
+}
+async function offCommit() {                      // 지금 판의 화면 파일을 모두 기기에 둔 뒤에, 첫 화면 사본을 이 판으로 바꿈(+ 지난 판 정리)
+  if (!off.sup || navigator.onLine === false) return;
+  try {
+    await offLock(async () => {
+      const r = await fetch(offBase + '?nosw=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return;
+      const html = await r.text();
+      off.latest = offVerOf(html) === OFF_VER && YOFF.ver === OFF_VER;
+      if (!off.latest) return;                    // 더 새 판이 올라와 있음(이 화면은 옛 판) → 사본을 건드리지 않음. 새로 고치면 새 판이 정리함
+      const core = await caches.open(OFF_CORE);
+      if (!(await offCoreVerify(core, true))) return;
+      await core.put(offBase, new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
+      const keep = new Set(offCoreUrls().concat(offBase));
+      for (const k of await core.keys()) if (!keep.has(k.url)) await core.delete(k);                     // 지난 판의 화면 파일 정리
+      if (off.on) {                               // 그림을 다 받아 둔 상태면 지난 판의 낡은 그림도 정리
+        const data = await caches.open(OFF_DATA), want = new Set(offWant().map(w => w[0])), keys = await data.keys(), have = new Set(keys.map(k => k.url));
+        if ([...want].every(u => have.has(u))) for (const k of keys) if (!want.has(k.url)) await data.delete(k);
+      }
+    });
+  } catch (e) { /* 다음에 다시 */ }
+}
+async function offCheck() {                       // 지금 이 기기에 얼마나 받아져 있는지(내려받지는 않음)
+  if (!off.sup) return;
+  try {
+    const cache = await caches.open(OFF_DATA), want = offWant().map(w => w[0]), have = new Set((await cache.keys()).map(r => r.url));
+    off.N = want.length; off.n = want.filter(u => have.has(u)).length;
+    off.ready = off.n === off.N && off.N > 0 && await offCoreOK();
+  } catch (e) { off.ready = false; off.err = '이 브라우저에서는 저장 공간을 쓸 수 없어요.'; }
+  offPaint();
+}
+async function offSync() {                        // 빠진 파일 내려받기
+  if (!off.sup || off.busy) return;
+  off.busy = true; off.err = ''; offPaint();
+  try {
+    const ready = await Promise.race([navigator.serviceWorker.ready, new Promise(res => setTimeout(() => res(null), 15000))]);
+    if (!ready) throw new Error('오프라인 도우미를 켜지 못했어요. 화면을 새로 고친 뒤 다시 눌러 주세요.');
+    await offCommit();
+    const cache = await caches.open(OFF_DATA), want = offWant(), have = new Set((await cache.keys()).map(r => r.url));
+    const miss = want.filter(w => !have.has(w[0]));
+    off.N = want.length; off.n = want.length - miss.length; offPaint();
+    let i = 0, fail = 0, stale = 0, full = false;
+    const worker = async () => {
+      while (i < miss.length && !full && off.on) {
+        const [u, h] = miss[i++];
+        try {
+          const r = await fetch(u); if (!r.ok) throw new Error('HTTP ' + r.status);
+          const buf = await r.arrayBuffer();
+          if ((await offSha(buf)).slice(0, h.length) !== h) { stale++; continue; }      // 목록과 다른 내용(그사이 새 판이 올라옴) → 사본으로 두지 않음
+          await cache.put(u, new Response(buf, { headers: { 'Content-Type': 'application/octet-stream' } })); off.n++;
+        } catch (e) { fail++; if (e && e.name === 'QuotaExceededError') full = true; }
+        if (off.n % 8 === 0) offPaint();
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    if (full) off.err = '이 기기의 저장 공간이 부족해서 다 받지 못했어요.';
+    else if (stale) off.err = '새 버전이 올라와 있어요. 화면을 새로 고치면 이어서 받습니다.';
+    else if (fail) off.err = `${fail}개 파일을 받지 못했어요. 인터넷 연결을 확인한 뒤 '이어서 받기'를 눌러 주세요.`;
+    if (!off.err) await offCommit();              // 다 받았으면 화면 파일 사본을 확정하고 지난 판을 정리
+    if (!off.err && !(await offCoreOK())) off.err = off.latest ? '화면 파일을 기기에 저장하지 못했어요. 인터넷 연결을 확인한 뒤 \'이어서 받기\'를 눌러 주세요.' : '새 버전이 올라와 있어요. 화면을 새로 고치면 마무리됩니다.';
+  } catch (e) { off.err = (e && e.message) || '내려받는 중 문제가 생겼어요.'; }
+  off.busy = false;
+  await offCheck();
+  if (off.ready && !off.err) toast('준비됐어요. 이제 인터넷이 없어도 열려요.');
+}
+function offBoxHTML() {
+  if (!off.sup) return `<p class="muted small" style="margin-top:6px">${window.YENC ? (SY && SY.memOnly ? '이 브라우저가 저장을 막고 있어서(사생활 보호 모드 등) 인터넷 없이 쓰기를 준비할 수 없어요. 열쇠를 기억하지 못하기 때문이에요.' : '지금은 이 기기에 저장해 두고 쓰는 기능을 쓸 수 없어요. (브라우저가 지원하지 않거나 기능이 꺼져 있어요)') : '이 컴퓨터 전용판은 원래 인터넷 없이 동작합니다.'}</p>`;
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || IS_IPAD, standalone = window.navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  const tip = ios && !standalone ? '<p class="tiny" style="margin-top:8px">사파리는 일주일쯤 열지 않은 사이트의 저장분을 지울 수 있어요. <b>홈 화면에 추가한 아이콘</b>으로 쓰면 지워지지 않습니다.</p>' : '';
+  const bar = off.N ? `<div class="bar ${off.ready ? 'ok' : ''}" style="margin:8px 0"><i style="width:${pct(off.n, off.N)}%"></i></div>` : '';
+  const err = off.err ? `<div class="notice bad" style="margin-top:8px">${esc(off.err)}</div>` : '';
+  if (off.busy) return `<p class="small" style="margin-top:6px"><span class="chip acc">내려받는 중</span> <span class="num">${off.n} / ${off.N}</span> — 이 화면을 벗어나도 계속 받아요. 앱을 닫으면 멈추고, 다음에 이어서 받습니다.</p>${bar}`;
+  if (off.on && off.ready) return `<p class="small" style="margin-top:6px"><span class="chip ok">준비됨</span> 인터넷이 없어도 이 기기에서 열립니다. <span class="tiny num">(파일 ${off.N}개)</span></p><p class="muted small" style="margin-top:4px">인터넷 없이 푼 기록과 손글씨는 이 기기에 먼저 저장되고, 다시 연결되면 자동으로 합쳐집니다. 문항이 바뀌면 바뀐 파일만 저절로 받아요.</p>${err}${tip}<div class="row" style="margin-top:10px"><button class="btn sm sec" data-act="offClear">저장분 지우기</button></div>`;
+  if (off.on) return `<p class="small" style="margin-top:6px"><span class="chip warn">아직 다 받지 못함</span> <span class="num">${off.n} / ${off.N}</span></p>${bar}${err}${tip}<div class="row" style="margin-top:10px"><button class="btn sm" data-act="offStart">이어서 받기</button><button class="btn sm sec" data-act="offClear">저장분 지우기</button></div>`;
+  return `<p class="muted small" style="margin-top:6px">문제 그림을 이 기기에 내려받아 두면 인터넷이 없는 곳에서도 열립니다. <b>약 ${offMB()}MB</b>라서 와이파이에서 받는 것을 권해요. 기기마다(아이패드는 사파리와 홈 화면 아이콘도 각각) 한 번씩 받아야 합니다.</p>${err}${tip}<div class="row" style="margin-top:10px"><button class="btn sm" data-act="offStart">내려받기 (약 ${offMB()}MB)</button></div>`;
+}
+function offCardHTML() { return `<div class="card"><div class="eyebrow">인터넷 없이 쓰기</div><div id="offBox">${offBoxHTML()}</div></div>`; }
+function offHintHTML() {                          // 처음 화면의 안내(한 번 닫으면 다시 안 나옴)
+  if (!off.sup || off.on || offGet('yuim.offhint') === '0') return '';
+  return `<div class="card"><div class="row"><div><div class="eyebrow">인터넷 없이 쓰기</div><p class="muted small">문제 그림을 이 기기에 내려받아 두면 인터넷이 없는 곳에서도 열려요. (약 ${offMB()}MB · 와이파이 권장)</p></div><span class="sp"></span><button class="btn sm sec" data-act="offLater">나중에</button><button class="btn sm" data-act="offStart">내려받기</button></div></div>`;
+}
+
 /* ───────── 이벤트 ───────── */
 const ACT = {
+  offStart() { off.on = true; offSet('yuim.off', '1'); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); if (V.name !== 'set') go('set'); else render(); offSync(); },
+  offLater() { offSet('yuim.offhint', '0'); render(); toast('설정 → 인터넷 없이 쓰기에서 언제든 받을 수 있어요.'); },
+  offClear() { modal('<h3>내려받은 문제 그림을 지울까요?</h3><p class="muted">이 기기의 저장 공간이 비워지고, 인터넷이 있을 때만 그림이 보입니다. 학습 기록은 그대로예요.</p>', () => { off.on = false; off.ready = false; off.n = 0; offSet('yuim.off', null); caches.delete(OFF_DATA).catch(() => {}).then(() => { render(); offCheck(); toast('저장분을 지웠어요.'); }); }, '지우기'); },
   daily() {
     if (S.cur && S.cur.mode === 'daily' && S.cur.day === dstr()) { ss = S.cur; go('solve'); return; }
     const t = ensureToday(); let ids = t.ids.filter(id => !t.done.includes(id)); if (!ids.length) { const more = pickDaily(S.goal, t.ids); t.ids = t.ids.concat(more); save(); ids = more; } startSession('daily', ids, '오늘의 문제'); },
@@ -1282,6 +1420,11 @@ let rzT = null; window.addEventListener('resize', () => { clearTimeout(rzT); rzT
 
 $$('.padbtn').forEach(b => { b.hidden = !PAD_ON; });
 applyTheme(); render();
+if (off.sup) {                                   // 오프라인 저장: 상태 확인, 켜 두었으면 빠진 파일(바뀐 문항)만 조용히 받기
+  const top = () => offCommit().then(offCheck).then(() => { if (off.on && navigator.onLine !== false && !off.ready) offSync(); });
+  setTimeout(top, 2500);
+  window.addEventListener('online', top);
+}
 if (SY) {
   const syncView = () => pull().then(ch => { if (ch && !quietView()) render(); });
   if (SY.memOnly) setTimeout(() => toast('이 브라우저가 저장을 막고 있어요. 사생활 보호 모드를 끄지 않으면 열쇠와 기록을 기억하지 못합니다.'), 400);
@@ -1290,6 +1433,7 @@ if (SY) {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncView(); else { flushPadText(); uploadPads(); padUp.ok = false; if (syncState.timer) push(true); } });
   window.addEventListener('pagehide', () => { flushPadText(); uploadPads(); padUp.ok = false; if (syncState.timer) push(true); });
   setInterval(() => { if (document.visibilityState === 'visible' && !syncState.busy) syncView(); }, 5 * 60 * 1000);
+  window.addEventListener('online', () => { if (!syncState.busy) syncView(); });      // 인터넷이 다시 연결되면 바로 기록을 합침
 }
 window.__yuim = { merge: mergeState, shared, sanitize, stable, fnv, state: () => S, dev: DEV, pad: { cache: pid => padCache.get(pid), q: () => padQ.slice() } };   // 점검용(동작에는 영향 없음)
 })();
