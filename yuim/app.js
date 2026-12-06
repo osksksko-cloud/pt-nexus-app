@@ -1,4 +1,4 @@
-/* 유아임용 트레이너 — 동작 코드
+/* 유아임용 만점 합격LAB — 동작 코드
    - 문제 데이터: data/questions.js (window.YDB) ← tools/04_build_db.py 가 만듭니다.
    - 학습 기록: 이 브라우저의 localStorage('yuim.v1')에 저장되고, 열쇠가 있는 기기끼리는 Supabase(yuim_sync)로 자동 합쳐집니다.
    - 인터넷 배포판은 boot.js 가 잠긴 데이터를 풀어 window.YDB / window.YENC / window.YSYNC 를 준비한 뒤 이 파일을 실행합니다.

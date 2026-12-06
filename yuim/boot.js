@@ -1,4 +1,4 @@
-/* 유아임용 트레이너 — 시작 도우미 (app.js보다 먼저 실행됩니다)
+/* 유아임용 만점 합격LAB — 시작 도우미 (app.js보다 먼저 실행됩니다)
    1) 연결 링크(…/#k=열쇠)로 열면 이 기기에 열쇠를 보관하고, 주소창에서는 열쇠를 지웁니다.
    2) 인터넷 배포판은 문제 데이터·기출 그림이 잠겨 있습니다(저작권 보호). 열쇠로 풀어서 window.YDB 를 만듭니다.
       열쇠가 없거나 틀리면 잠금 화면을 보여 줍니다.
@@ -36,7 +36,7 @@
     const tabs = document.getElementById('tabs'); if (tabs) tabs.innerHTML = '';
     document.querySelectorAll('.padbtn').forEach(b => { b.hidden = true; });       // 잠금 화면에서는 연습장 버튼 숨김
     view().innerHTML = `<div class="card" style="max-width:520px;margin:24px auto">
-      <div class="eyebrow">잠긴 학습웹</div><h1 style="font-size:22px;margin:6px 0 10px">유아임용 트레이너</h1>
+      <div class="eyebrow">잠긴 학습웹</div><h1 style="font-size:22px;margin:6px 0 10px">유아임용 만점 합격LAB</h1>
       ${msg ? `<div class="notice bad" style="margin-bottom:12px">${esc(msg)}</div>` : ''}
       <p class="small">기출 문제는 저작권 때문에 잠가 두었어요. <b>연결 링크</b>를 이 기기에서 한 번 열면 자동으로 풀리고, 그다음부터는 바로 열립니다.</p>
       <p class="small" style="margin-top:8px">홈 화면 아이콘으로 열었는데 이 화면이 보이면, 연결 링크를 복사해서 아래 칸에 붙여 넣으세요.</p>
