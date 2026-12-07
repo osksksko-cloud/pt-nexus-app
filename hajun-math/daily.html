@@ -85,6 +85,7 @@ h2{font-size:21px;margin:0 0 10px}h3{font-size:18px;margin:0 0 8px}
 .cause{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
 .cause button{border:2px solid var(--line);background:#fff;border-radius:14px;padding:12px 4px;font-size:16px;font-weight:700}
 .tag{display:inline-block;font-size:13px;padding:2px 9px;border-radius:10px;background:#eef1f7;color:var(--sub)}
+.exbox{margin:8px 0;border:2px solid #ffd9a8;border-radius:12px;background:#fff8ee;padding:6px 12px}.exbox summary{cursor:pointer;font-weight:800;color:#c45a00;padding:4px 0}.exbox ol{margin:6px 0;padding-left:22px;line-height:1.5}
 .tag.o{background:#fff1e3;color:#c45a00}.tag.g{background:#dff5ea;color:var(--green)}
 /* 결과·몸풀기 */
 .stars{font-size:52px;text-align:center;letter-spacing:4px}
@@ -375,12 +376,20 @@ function ansText(it){ const q = qOf(it), unit = unitOf(it); return it.kind === '
 function stepsOf(it){ const q = qOf(it); return q && q.steps.length ? `<b>📖 풀이</b><ol>${q.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : ''; }
 function short(it){ if (it.kind === 'arith') return it.p.html + ' = ?'; const s = qOf(it).stem; return esc(s.length > 46 ? s.slice(0, 46) + '…' : s); }
 const WHY = {'약분 안 함':' (값은 맞지만 약분을 안 했어요)', '분수로':' (분수로 써야 해요)', '안 풀었어요':' (빈칸)'};
+/* 📖 지난번 틀린 유형(오답 확인에서도 못 넘은 것)은 풀기 전에 비슷한 문제의 풀이를 볼 수 있다 (2026-12-07). 보는 것은 힌트로 치지 않는다.
+   — 같은 유형을 또 틀리기 전에 '공부하고 푸는' 기회. 단원·앞 단원 복습 문제에는 붙이지 않는다(그건 떠올리기 연습). */
+function exampleOf(it){
+  if (it.kind !== 'bank' || it.role !== 'repair') return '';
+  const q = qOf(it), pool = (byFam[q.f] || []).filter(x => x.id !== q.id && x.steps && x.steps.length); if (!pool.length) return '';
+  const ex = pool[(R.startedAt || 0) % pool.length];
+  return `<details class="exbox"><summary>📖 이 유형 푸는 법 보기 (비슷한 문제)</summary><div class="q" style="font-size:16px">${esc(ex.stem)}${ex.img ? `<img src="${esc(ex.img.src)}" alt="${esc(ex.img.alt)}">` : ''}</div><ol>${ex.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol><div class="muted">답: <b>${esc(ex.a.display)}${ex.a.unit && !String(ex.a.display).endsWith(ex.a.unit) ? ' ' + esc(ex.a.unit) : ''}</b> · 이제 위 문제를 같은 방법으로!</div></details>`;
+}
 function roundView(){
   if (R.phase === 'sheet') return sheetView();
   if (R.phase === 'graded') return gradedView();
   if (R.phase === 'fix') return fixView();
   const it = curItem(), unit = unitOf(it), last = R.idx + 1 === R.items.length;
-  return `<div class="card"><div class="qtop"><b>${R.idx + 1}번</b> ${headOf(it)}</div>${stemOf(it)}
+  return `<div class="card"><div class="qtop"><b>${R.idx + 1}번</b> ${headOf(it)}</div>${stemOf(it)}${exampleOf(it)}
     ${it.kind === 'bank' ? SCRATCH.html(padKey(R.idx), qOf(it).d >= 2 ? '연습장 · 응용은 식을 먼저 써요' : '') : ''}
     <div class="ansbox"><div class="v empty" id="ansv">답을 눌러요</div>${unit ? `<span class="u">${esc(unit)}</span>` : ''}</div><div class="msg" id="msg"></div>
     ${PAD()}

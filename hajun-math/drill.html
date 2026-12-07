@@ -140,8 +140,19 @@ function togglePause(){ if (!R || !R.startAt) return;
   render(); }
 
 /* ---------- 흐름 ---------- */
+/* 🔁 지난번 틀린 연산 다시 (2026-12-07): 같은 연산의 최근 판에서 틀린 문제(p 가 저장된 것)를 최대 REPLAY_MAX 개, 이번 판 맨 앞에 넣는다.
+   고치기에서도 못 고친 것부터. 문제 수(8)는 그대로 — 새 문제 몇 개가 지난 문제로 바뀌는 것뿐. 첫 판에 맞히면 더 안 나오고, 또 틀리면 다음 판에 또 나온다. */
+const REPLAY_MAX = 2;
+function replayItems(skillId){
+  const logs = ((S.drill && S.drill.log) || []).filter(r => r.skill === skillId).slice(-3).reverse();   // 최근 3판까지만 본다 (최신 판부터)
+  const cleared = new Set(); logs.forEach(r => (r.redo || []).forEach(x => { if (x.ok) cleared.add(x.html); }));   // 다시 나와서 첫 판에 맞힌 문제는 끝
+  const out = [], seen = new Set();
+  [false, true].forEach(fixed => logs.forEach(r => (r.miss || []).forEach(m => { if (m.p && !!m.fixed === fixed && !seen.has(m.p.html) && !cleared.has(m.p.html) && out.length < REPLAY_MAX) { seen.add(m.p.html); out.push({p: m.p, again: true}); } })));
+  return out;
+}
 function start(skillId){
-  R = {skill: skillId, items: makeSet(skillId).map(p => ({p})),
+  const again = replayItems(skillId), fresh = makeSet(skillId).filter(p => !again.some(a => a.p.html === p.html)), n = (skillById[skillId] || {}).n || fresh.length + again.length;
+  R = {skill: skillId, items: again.concat(fresh.slice(0, Math.max(0, n - again.length)).map(p => ({p}))),
        idx: 0, fix: [], fixIdx: 0, reveal: null, phase: 'count', count: 3, startAt: null, pausedMs: 0, pauseAt: null, endAt: null, firstSec: 0, input: '', msg: ''};
   render(); startTick(); window.scrollTo(0,0);
   const me = R; const cd = setInterval(() => { if (R !== me || R.phase !== 'count') { clearInterval(cd); return; } R.count--; if (R.count <= 0) { clearInterval(cd); R.phase = 'solve'; R.startAt = Date.now(); } render(); }, 800);
@@ -176,7 +187,8 @@ function finish(){
   const stars = wrong === 0 ? 3 : wrong === 1 ? 2 : 1;                 // 별은 정확도로만
   const before = P.drillLevel(S, R.skill);
   const rec = {date: today(), at: new Date().toISOString(), skill: R.skill, n: R.items.length, wrong, sec, first: Math.round(R.firstSec || sec), stars,
-               miss: R.items.filter(x => !x.ok1).map(x => ({q: x.p.html.replace(/<span class="box"><\/span>/g,'□').replace(/<span class="fr"><span>(\d+)<\/span><span>(\d+)<\/span><\/span>/g,' $1/$2').replace(/<[^>]+>/g,''), a: x.a1, c: textFrac(x.p.ans), why: x.why, fixed: !!x.ok2}))};
+               miss: R.items.filter(x => !x.ok1).map(x => ({q: x.p.html.replace(/<span class="box"><\/span>/g,'□').replace(/<span class="fr"><span>(\d+)<\/span><span>(\d+)<\/span><\/span>/g,' $1/$2').replace(/<[^>]+>/g,''), a: x.a1, c: textFrac(x.p.ans), why: x.why, fixed: !!x.ok2, p: x.p})),   // p: 다음 판에 다시 내기 위해 문제 자체도 남김 (2026-12-07)
+               redo: R.items.filter(x => x.again).map(x => ({html: x.p.html, ok: !!x.ok1}))};   // 지난번 틀린 문제를 이번 첫 판에 맞혔는지
   S.drill.log.push(rec);
   const k = today() + '|drill'; let xp = 0;
   if (!S.xpAwards[k]) { S.xpAwards[k] = 10; xp = 10; }           // 연산 훈련: 하루 한 번 10XP (미션 50XP 한도와 별도)
@@ -209,7 +221,8 @@ function render(){
 function solveView(){
   if (R.pauseAt) return `<div class="card pausebox"><div style="font-size:50px">⏸</div><h2>잠깐 멈춤</h2><p class="muted">문제는 숨겨 두었어요. 준비되면 계속해요.</p><button class="btn" onclick="togglePause()">▶ 계속하기</button> <button class="btn ghost" onclick="quit()">그만하기</button></div>`;
   const fix = R.phase === 'fix', it = fix ? R.items[R.fix[R.fixIdx]] : R.items[R.idx], p = it.p;
-  const head = fix ? `<div class="fixnote">✏️ <b>고치기</b> — 첫 판에서 틀린 ${R.fix.length}문제예요. 천천히 다시 계산해 보세요. (시계는 계속 가요)<br><span class="muted">처음 쓴 답: ${esc(it.a1)}${it.why==='약분 안 함'?' · 값은 맞았는데 약분을 안 했어요':it.why==='분수로'?' · 분수로 써야 해요':''}</span></div>` : '';
+  const againNote = !fix && it.again ? `<div class="muted" style="text-align:center;margin-bottom:4px">🔁 지난번에 틀렸던 문제예요 · 이번엔 천천히!</div>` : '';
+  const head = (fix ? `<div class="fixnote">✏️ <b>고치기</b> — 첫 판에서 틀린 ${R.fix.length}문제예요. 천천히 다시 계산해 보세요. (시계는 계속 가요)<br><span class="muted">처음 쓴 답: ${esc(it.a1)}${it.why==='약분 안 함'?' · 값은 맞았는데 약분을 안 했어요':it.why==='분수로'?' · 분수로 써야 해요':''}</span></div>` : '') + againNote;
   if (R.reveal) return `<div class="card">${head}<div class="prob ${p.small?'small':''}">${p.html} = ?</div>
     <div class="reveal">❌ 정답은 <b style="font-size:24px">${showFrac(p.ans)}${p.unit||''}</b> 이에요.${explain(p) ? ' 이렇게 풀어요 👇' : ' 어디서 달라졌는지 종이에서 찾아 보세요.'}</div>
     ${explain(p) ? `<div class="how"><b>📖 이 문제 풀이</b><ol>${explain(p).map(s => `<li>${s}</li>`).join('')}</ol></div>` : ''}
