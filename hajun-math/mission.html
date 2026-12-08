@@ -38,6 +38,7 @@ h1{font-size:24px;margin:0 0 6px}h2{font-size:20px;margin:0 0 10px}h3{font-size:
 .tabs button.sel{background:var(--blue);color:#fff}
 .q{font-size:20px;font-weight:600;margin:6px 0 12px}
 .q img{display:block;max-width:100%;margin:10px 0;border:1px solid var(--line);border-radius:12px;background:#fff}
+.fig{margin:8px 0 4px;padding:6px;border:1px solid var(--line);border-radius:12px;background:#fff;text-align:center}.fig svg{display:inline-block;max-width:100%;height:auto}
 .answer{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .answer input{font-size:22px;padding:10px 12px;border:2px solid var(--line);border-radius:12px;width:220px;max-width:70%}
 .fracin{display:flex;align-items:center;gap:18px}.fcol{display:flex;flex-direction:column;align-items:center;gap:3px}.fcol>span{font-size:12px;color:var(--sub,#6b7280)}
@@ -311,7 +312,7 @@ function missionView(){
     const ar = A.arithSec != null ? `<div class="fb ${A.arithWrong ? 'info' : 'ok'}" style="margin:0 0 14px">⏱ 연산 준비 ${A.arith.length}문제: <b>${mmss(A.arithSec)}</b> · ${arithNote(A)}<br><a href="drill.html">⚡ 연산 훈련</a>에서 더 연습할 수 있어요.</div>` : '';
     // 예제: 오늘 풀 문제가 아닌 기본 문제 1개를 풀이와 함께 보여 줌 (처음 배우는 단원도 혼자 시작할 수 있게)
     const ex = (byUnit[A.unitId] || []).find(q => q.d === 1 && !A.basic.includes(q.id) && !A.app.includes(q.id) && q.steps && q.steps.length);
-    const exHTML = ex ? `<div class="fb ok" style="margin-top:12px"><b>📖 예제</b> ${esc(ex.stem)}${ex.img ? `<img src="${esc(ex.img.src)}" alt="${esc(ex.img.alt)}">` : ''}<ol style="margin:8px 0 4px">${ex.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol><div>답: <b>${esc(ex.a.display)}${ex.a.unit ? ' ' + esc(ex.a.unit) : ''}</b></div></div>` : '';
+    const exHTML = ex ? `<div class="fb ok" style="margin-top:12px"><b>📖 예제</b> ${esc(ex.stem)}${ex.img ? `<img src="${esc(ex.img.src)}" alt="${esc(ex.img.alt)}">` : ''}<ol style="margin:8px 0 4px">${ex.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol>${PROGRESS.figHTML(ex)}<div>답: <b>${esc(ex.a.display)}${ex.a.unit ? ' ' + esc(ex.a.unit) : ''}</b></div></div>` : '';
     const ls = window.CONCEPT && CONCEPT.lesson(A.unitId);
     const seenBefore = S.attempts.some(a => a.u === A.unitId && a.date < today() && (a.mode === 'basic' || a.mode === 'app'));   // 둘째 날부터는 요약
     if (ls && seenBefore && !A.cpFull) return head + (ar ? `<div class="card" style="padding-top:0">${ar}</div>` : '') + CONCEPT.summary(ls, u);
@@ -399,7 +400,7 @@ function gradedCard(c){
   const rows = c.list.map((q, k) => { const g = c.sh.graded[k], ans = esc(q.a.display) + (q.a.unit && !String(q.a.display).endsWith(q.a.unit) ? ' ' + esc(q.a.unit) : '');
     return `<div class="fb ${g.ok ? 'ok' : 'no'}"><b>${k + 1}번 ${g.ok ? '⭕' : '❌'}</b> ${esc(q.stem)}${q.img ? `<img src="${esc(q.img.src)}" alt="${esc(q.img.alt)}">` : ''}
       <div style="margin-top:6px">내 답 <b>${g.ans ? esc(g.ans) : '빈칸'}</b>${g.ok ? '' : ` → 정답 <b>${ans}</b>`}</div>
-      ${!g.ok && q.steps && q.steps.length ? `<div style="margin-top:8px"><b>📖 해설</b><ol>${q.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol></div>` : ''}</div>`; }).join('');
+      ${!g.ok && q.steps && q.steps.length ? `<div style="margin-top:8px"><b>📖 해설</b><ol>${q.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol>${PROGRESS.figHTML(q)}</div>` : ''}</div>`; }).join('');
   const wrongNote = c.kind === 'step' && c.hold.step !== 'arith' && ok < n ? '<p class="muted">괜찮아요! 틀린 유형은 조금 뒤 <b>오답 확인</b>에서 숫자를 바꾼 새 문제로 다시 도전해요.</p>' : '';
   const btn = c.kind === 'test' ? `<button class="btn" id="nextBtn" onclick="endTest()">테스트 마치기 →</button>` : c.kind === 'review' ? `<button class="btn" id="nextBtn" onclick="endReview()">홈으로</button>` : `<button class="btn" id="nextBtn" onclick="finishStep('${c.hold.step}')">다음 단계 →</button>`;
   const testTop = c.kind === 'test' ? testResultHTML(c.hold.result) + (ok < n ? '<p class="muted">틀린 문제는 해설을 읽어 보세요. 같은 유형을 숫자만 바꿔 복습과 금요일 복습에서 다시 만나요.</p>' : '') : '';
@@ -444,7 +445,7 @@ function questionCardRepair(q){
   let fbHtml = '';
   if (fb) {
     fbHtml = fb.ok ? `<div class="fb ok pop">🎉 스스로 해결했어요! 정답 <b>${esc(q.a.display)}${q.a.unit?' '+esc(q.a.unit):''}</b></div>`
-      : `<div class="fb no pop">❌ 정답은 <b>${esc(q.a.display)}${q.a.unit?' '+esc(q.a.unit):''}</b>예요.<div style="margin-top:8px"><b>📖 해설</b><ol>${q.steps.map(s=>`<li>${esc(s)}</li>`).join('')}</ol></div></div>`;
+      : `<div class="fb no pop">❌ 정답은 <b>${esc(q.a.display)}${q.a.unit?' '+esc(q.a.unit):''}</b>예요.<div style="margin-top:8px"><b>📖 해설</b><ol>${q.steps.map(s=>`<li>${esc(s)}</li>`).join('')}</ol>${PROGRESS.figHTML(q)}</div></div>`;
     fbHtml += `<button class="btn" id="nextBtn" onclick="nextRepair()">다음 →</button>`;
   }
   return `<div class="card"><div class="q">${esc(q.stem)}${q.img?`<img src="${esc(q.img.src)}" alt="${esc(q.img.alt)}">`:''}</div>

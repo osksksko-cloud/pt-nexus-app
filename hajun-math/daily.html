@@ -64,6 +64,7 @@ h2{font-size:21px;margin:0 0 10px}h3{font-size:18px;margin:0 0 8px}
 .q{font-size:24px;font-weight:700;margin:4px 0 12px;line-height:1.5;word-break:keep-all}
 .q.arith{font-size:38px;text-align:center;font-weight:900}
 .q img{display:block;max-width:100%;margin:10px auto;border:1px solid var(--line);border-radius:12px;background:#fff}
+.fig{margin:8px 0 4px;padding:6px;border:1px solid var(--line);border-radius:12px;background:#fff;text-align:center}.fig svg{display:inline-block;max-width:100%;height:auto}
 .fr{display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;font-size:.72em;line-height:1.1;margin:0 3px}
 .fr span:first-child{border-bottom:3px solid currentColor;padding:0 4px}
 .box{display:inline-block;width:1.2em;height:1.1em;border:3px solid currentColor;border-radius:6px;vertical-align:middle}
@@ -373,7 +374,7 @@ function headOf(it){
 function stemOf(it){ const q = qOf(it); return it.kind === 'arith' ? `<div class="q arith">${it.p.html} = ?</div>` : `<div class="q">${esc(q.stem)}${q.img ? `<img src="${esc(q.img.src)}" alt="${esc(q.img.alt)}">` : ''}</div>`; }
 function unitOf(it){ return it.kind === 'arith' ? (it.p.unit || '') : (qOf(it).a.unit || ''); }
 function ansText(it){ const q = qOf(it), unit = unitOf(it); return it.kind === 'arith' ? AR.showFrac(it.p.ans) + (unit ? ' ' + esc(unit) : '') : esc(q.a.display) + (q.a.unit && !String(q.a.display).endsWith(q.a.unit) ? ' ' + esc(q.a.unit) : ''); }
-function stepsOf(it){ const q = qOf(it); return q && q.steps.length ? `<b>📖 풀이</b><ol>${q.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : ''; }
+function stepsOf(it){ const q = qOf(it); return q && q.steps.length ? `<b>📖 풀이</b><ol>${q.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>${PROGRESS.figHTML(q)}` : ''; }
 function short(it){ if (it.kind === 'arith') return it.p.html + ' = ?'; const s = qOf(it).stem; return esc(s.length > 46 ? s.slice(0, 46) + '…' : s); }
 const WHY = {'약분 안 함':' (값은 맞지만 약분을 안 했어요)', '분수로':' (분수로 써야 해요)', '안 풀었어요':' (빈칸)'};
 /* 📖 지난번 틀린 유형(오답 확인에서도 못 넘은 것)은 풀기 전에 비슷한 문제의 풀이를 볼 수 있다 (2026-12-07). 보는 것은 힌트로 치지 않는다.
@@ -382,7 +383,7 @@ function exampleOf(it){
   if (it.kind !== 'bank' || it.role !== 'repair') return '';
   const q = qOf(it), pool = (byFam[q.f] || []).filter(x => x.id !== q.id && x.steps && x.steps.length); if (!pool.length) return '';
   const ex = pool[(R.startedAt || 0) % pool.length];
-  return `<details class="exbox"><summary>📖 이 유형 푸는 법 보기 (비슷한 문제)</summary><div class="q" style="font-size:16px">${esc(ex.stem)}${ex.img ? `<img src="${esc(ex.img.src)}" alt="${esc(ex.img.alt)}">` : ''}</div><ol>${ex.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol><div class="muted">답: <b>${esc(ex.a.display)}${ex.a.unit && !String(ex.a.display).endsWith(ex.a.unit) ? ' ' + esc(ex.a.unit) : ''}</b> · 이제 위 문제를 같은 방법으로!</div></details>`;
+  return `<details class="exbox"><summary>📖 이 유형 푸는 법 보기 (비슷한 문제)</summary><div class="q" style="font-size:16px">${esc(ex.stem)}${ex.img ? `<img src="${esc(ex.img.src)}" alt="${esc(ex.img.alt)}">` : ''}</div><ol>${ex.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol>${PROGRESS.figHTML(ex)}<div class="muted">답: <b>${esc(ex.a.display)}${ex.a.unit && !String(ex.a.display).endsWith(ex.a.unit) ? ' ' + esc(ex.a.unit) : ''}</b> · 이제 위 문제를 같은 방법으로!</div></details>`;
 }
 function roundView(){
   if (R.phase === 'sheet') return sheetView();

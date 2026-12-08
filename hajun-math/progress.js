@@ -502,6 +502,9 @@
       <a href="start.html#next" style="display:inline-block;background:#6a3fd1;color:#fff;text-decoration:none;border-radius:14px;padding:12px 20px;font-weight:900;font-size:18px">⏭️ ${lessonNo(S) + 1}번째 수업 시작 →</a></div>`;
   }
 
-  window.PROGRESS = { RULES, STAGES, unitStage, unitOpen, recommendedUnit, ladder, wrongBox, index,
+  // 해설용 격자 그림(build_mission.py fig, 2026-12-08). 정답이 드러나는 그림이라 풀이·해설 자리에만 쓴다.
+  function figHTML(q) { return q && q.fig ? `<div class="fig">${q.fig}</div>` : ''; }
+
+  window.PROGRESS = { figHTML, RULES, STAGES, unitStage, unitOpen, recommendedUnit, ladder, wrongBox, index,
     DRILL, drillSkills, drillLevel, fluency, unitScore, dailyGrade, dailyUnit, drillLimit, drillOpen, drillRecommend, course, courseBanner, todayReport, dose, missionCounts, lessonNo, missionsToday, xpCap, xpKey, freshUnit, canNextLesson, startNextLesson, nextLessonHTML, MAX_LESSONS, rounds, weekRange, weekendTickets, reviewSource, reviewReady, SRS_DAYS, srsState, reviewQueue, reviewDue, addDays, TEST, unitTests, testToday, testDue, testVerdict, RETEST_DAYS, lastTest, testRank, unitDone, remedialUnit, fastTrack, focus, testNext, reportHTML, submitFeedback, feedbackHTML };
 })();
