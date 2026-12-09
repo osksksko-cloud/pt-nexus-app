@@ -502,9 +502,20 @@
       <a href="start.html#next" style="display:inline-block;background:#6a3fd1;color:#fff;text-decoration:none;border-radius:14px;padding:12px 20px;font-weight:900;font-size:18px">⏭️ ${lessonNo(S) + 1}번째 수업 시작 →</a></div>`;
   }
 
+  // 🚩 "문제가 이상해요" 깃발 (2026-12-09, 아빠 승인): 기록만 남기고 문제 흐름·채점은 그대로. 아빠 화면(parent.html)에서 확인한다.
+  //    아이의 "문제가 이상하다·짜증난다"를 말싸움 대신 버튼으로 받기 위한 것. 같은 문제를 다시 누르면 깃발이 내려간다.
+  function flagList(S) { return S.flags || (S.flags = []); }
+  function flagOf(S, qid) { return flagList(S).find(x => x.qid === qid) || null; }
+  function toggleFlag(S, q, where, ans) { const L = flagList(S), i = L.findIndex(x => x.qid === q.id);
+    if (i >= 0) { L.splice(i, 1); return false; }
+    L.push({ qid: q.id, f: q.f, u: q.u, date: ymd(), at: new Date().toISOString(), where: where || '', ans: String(ans == null ? '' : ans) });
+    if (L.length > 300) L.splice(0, L.length - 300); return true; }
+  function flagHTML(S, q, where) { if (!q || q.arith || !q.f) return ''; const on = !!flagOf(S, q.id);
+    return `<div class="flagrow"><button type="button" class="flagbtn ${on ? 'on' : ''}" onclick="toggleFlagUI('${q.id}','${where || ''}')">${on ? '🚩 표시했어요' : '🚩 문제가 이상해요'}</button>${on ? '<span class="flagnote">아빠 선생님이 확인해 줄 거예요 · 그래도 답은 꼭 써요!</span>' : ''}</div>`; }
+
   // 해설용 격자 그림(build_mission.py fig, 2026-12-08). 정답이 드러나는 그림이라 풀이·해설 자리에만 쓴다.
   function figHTML(q) { return q && q.fig ? `<div class="fig">${q.fig}</div>` : ''; }
 
-  window.PROGRESS = { figHTML, RULES, STAGES, unitStage, unitOpen, recommendedUnit, ladder, wrongBox, index,
+  window.PROGRESS = { figHTML, flagOf, toggleFlag, flagHTML, RULES, STAGES, unitStage, unitOpen, recommendedUnit, ladder, wrongBox, index,
     DRILL, drillSkills, drillLevel, fluency, unitScore, dailyGrade, dailyUnit, drillLimit, drillOpen, drillRecommend, course, courseBanner, todayReport, dose, missionCounts, lessonNo, missionsToday, xpCap, xpKey, freshUnit, canNextLesson, startNextLesson, nextLessonHTML, MAX_LESSONS, rounds, weekRange, weekendTickets, reviewSource, reviewReady, SRS_DAYS, srsState, reviewQueue, reviewDue, addDays, TEST, unitTests, testToday, testDue, testVerdict, RETEST_DAYS, lastTest, testRank, unitDone, remedialUnit, fastTrack, focus, testNext, reportHTML, submitFeedback, feedbackHTML };
 })();

@@ -38,6 +38,7 @@ h1{font-size:24px;margin:0 0 6px}h2{font-size:20px;margin:0 0 10px}h3{font-size:
 .tabs button.sel{background:var(--blue);color:#fff}
 .q{font-size:20px;font-weight:600;margin:6px 0 12px}
 .q img{display:block;max-width:100%;margin:10px 0;border:1px solid var(--line);border-radius:12px;background:#fff}
+.flagrow{margin:6px 0 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.flagbtn{border:1.5px solid var(--line);background:#fff;color:var(--sub);border-radius:999px;padding:6px 12px;font-size:14px;font-weight:700;cursor:pointer}.flagbtn.on{border-color:#e0245e;color:#e0245e;background:#fff0f4}.flagnote{font-size:13px;color:#e0245e;font-weight:700}
 .fig{margin:8px 0 4px;padding:6px;border:1px solid var(--line);border-radius:12px;background:#fff;text-align:center}.fig svg{display:inline-block;max-width:100%;height:auto}
 .answer{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .answer input{font-size:22px;padding:10px 12px;border:2px solid var(--line);border-radius:12px;width:220px;max-width:70%}
@@ -348,7 +349,19 @@ function shInput(v){ const c = sheetCtx(); c.sh.inp[c.hold.idx] = v; cur.msg = '
 function shGo(k){ const c = sheetCtx(); if (c.sh.graded || k < 0 || k >= c.list.length) return; c.hold.idx = k; cur.msg = ''; save(); render(); }
 /* ✏️ 연습장 열쇠(문제마다 종이 하나) · 응용 단계에서 식을 안 쓰고 넘기려 하면 한 번만 부드럽게 권한다 (2026-12-02) */
 function padKey(c, q){ return `${c.kind}:${c.kind === 'step' ? c.hold.step : ''}:${q.id}`; }
+/* 🚩 깃발 토글 (2026-12-09): 지금 쓴 답도 같이 기록. 흐름·채점은 바뀌지 않는다. */
+function toggleFlagUI(qid, where){ const q = byId[qid]; if (!q) return; let ans = cur.input || '';
+  try { const c = sheetCtx(); if (c && c.list[c.hold.idx] && c.list[c.hold.idx].id === qid) ans = c.sh.inp[c.hold.idx] || ''; } catch (e) {}
+  PROGRESS.toggleFlag(S, q, where, ans); save(); render(); }
+/* 💡 응용 문제를 빈칸으로 넘기거나 제출하려 하면 힌트를 한 번 자동으로 보여 준다 (2026-12-09 아빠 승인: "빈칸이면 힌트 한 번").
+   채점은 그대로이고, 그 문제는 '힌트 본 문제'로 기록된다(맞혀도 혼자 맞힌 것으로 세지 않음). 문제 수·순서는 바뀌지 않는다. */
+function autoHint(c, i){ const q = c.list[i];
+  if (!(c.kind === 'step' && c.hold.step === 'app') || (c.sh.inp[i] || '').trim() || !q.hints[1] || c.sh.hint[i]) return false;
+  c.sh.auto = c.sh.auto || {}; if (c.sh.auto[i]) return false;
+  c.sh.auto[i] = true; c.sh.hint[i] = true; c.hold.idx = i;
+  cur.msg = '💡 빈칸으로 넘기기 전에 힌트를 봤어요. 힌트로 한 번 더 생각해 보고, 그래도 모르겠으면 다시 눌러요.'; save(); render(); window.scrollTo(0,0); return true; }
 function shNext(k){ const c = sheetCtx(), i = c.hold.idx, q = c.list[i];
+  if (autoHint(c, i)) return;
   if (c.kind === 'step' && c.hold.step === 'app' && (c.sh.inp[i] || '').trim() && !SCRATCH.wrote(padKey(c, q)) && !c.sh.nudged) { c.sh.nudged = true; cur.msg = '✏️ 식을 먼저 써 볼까? 연습장에 식을 쓰고 답을 내면 실수가 훨씬 줄어요. (그래도 넘어가려면 한 번 더 눌러요)'; save(); render(); return; }
   shGo(k); }
 function shHint(){ const c = sheetCtx(); c.sh.hint[c.hold.idx] = true; save(); render(); }
@@ -363,12 +376,14 @@ function sheetCard(c){
     <div class="answer">${isFracQ(q) ? fracHTML(c.sh.inp[i] || '', 'sh') : `<input id="ans" value="${esc(c.sh.inp[i] || '')}" placeholder="답 (숫자)" autocomplete="off" oninput="shInput(this.value)">`}${q.a.unit ? `<span class="unit">${esc(q.a.unit)}</span>` : ''}</div>
     <p class="muted" id="shmsg" style="color:var(--red)">${esc(cur.msg || '')}</p>
     ${c.sh.hint[i] && q.hints[1] ? `<div class="hint">💡 ${esc(q.hints[1])}</div>` : ''}
+    ${q.arith ? '' : PROGRESS.flagHTML(S, q, c.kind === 'step' ? c.hold.step : c.kind)}
     <div style="margin-top:12px"><button class="btn ghost" ${i ? '' : 'disabled'} onclick="shGo(${i - 1})">◀ 이전</button>${last ? '' : `<button class="btn" id="checkBtn" onclick="shNext(${i + 1})">다음 ▶</button>`}${c.allowHint && q.hints[1] && !c.sh.hint[i] ? `<button class="btn ghost" onclick="shHint()">힌트 보기</button>` : ''}</div>
     <div class="submitbox"><button class="btn ${last ? 'green' : 'ghost'}" onclick="shSubmit()">📝 제출하기 (${n}문제 채점)</button>
       <span class="muted">${blanks ? `아직 빈칸 ${blanks}개 · ` : '모두 풀었어요! 한 번 더 훑어보고 · '}제출 전까지는 언제든 고칠 수 있어요</span></div></div>`;
 }
 function shSubmit(){
   const c = sheetCtx(); if (c.sh.graded) return;
+  if (c.kind === 'step' && c.hold.step === 'app') { for (let k = 0; k < c.list.length; k++) if (autoHint(c, k)) return; }   // 빈칸 응용 문제는 힌트 한 번 보고 나서 제출
   for (let k = 0; k < c.list.length; k++) { const text = (c.sh.inp[k] || '').trim(); if (!text) continue; const r = grade(c.list[k], text);
     if (r.retry && !(c.kind === 'test' && /기약분수/.test(r.msg || ''))) { c.hold.idx = k; cur.msg = c.kind === 'test' ? `${k + 1}번: 답 쓰는 형식을 확인해요 (분수는 3/4처럼 기약분수로, 대분수는 1과 3/4처럼)` : `${k + 1}번: ${r.msg}`; save(); render(); return; } }   // 테스트에서는 정답 여부를 미리 알려 주지 않음
   const blanks = c.list.filter((x, k) => !(c.sh.inp[k] || '').trim()).length;
@@ -449,6 +464,7 @@ function questionCardRepair(q){
     fbHtml += `<button class="btn" id="nextBtn" onclick="nextRepair()">다음 →</button>`;
   }
   return `<div class="card"><div class="q">${esc(q.stem)}${q.img?`<img src="${esc(q.img.src)}" alt="${esc(q.img.alt)}">`:''}</div>
+    ${PROGRESS.flagHTML(S, q, 'repair')}
     ${fb ? '' : SCRATCH.html('rep:' + q.id)}
     <div class="answer">${isFracQ(q) ? fracHTML(cur.input, 'cur', !!fb) : `<input id="ans" ${fb?'disabled':''} value="${esc(cur.input)}" placeholder="답" autocomplete="off" oninput="cur.input=this.value">`}${q.a.unit?`<span class="unit">${esc(q.a.unit)}</span>`:''}</div>
     ${cur.msg?`<p class="muted" style="color:var(--red)">${esc(cur.msg)}</p>`:''}

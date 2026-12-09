@@ -74,10 +74,11 @@
     // 단원
     const units = [...new Set(perDay.map(x => x.unitId).filter(Boolean))].map(uid => { const st = P.unitStage(S, D, uid); return { uid, title: (unitById[uid] || {}).title || uid, stage: st.stage, icon: st.icon, name: st.name }; });
     // 아직 고치지 못한 오답
+    const flags = (S.flags || []).filter(x => days.includes(x.date)).map(x => { const q = byId[x.qid]; return { qid: x.qid, skill: q ? q.skill : x.f, where: x.where, seen: !!x.seen }; });   // 🚩 (2026-12-09)
     const openWrong = (S.wrong || []).filter(w => w.repair !== 'success').map(w => { const q = byId[w.qid]; return { f: w.f, u: w.u, date: w.date, skill: q ? q.skill : w.f, unit: (unitById[w.u] || {}).title || w.u, repair: w.repair }; });
     return { days, perDay, activeDays: active.length, courseDays: weekdays.filter(x => x.courseDone).length, minutes: sum(perDay, x => x.minutes), problems: sum(perDay, x => x.total),
              avgMinutes: active.length ? Math.round(sum(active, x => x.minutes) / active.length) : 0, avgProblems: active.length ? Math.round(sum(active, x => x.total) / active.length) : 0,
-             maxMinutes: Math.max(0, ...perDay.map(x => x.minutes)), acc, pad, moods, weak, skills: Object.values(skills), units, openWrong, tests: perDay.flatMap(x => x.tests),
+             maxMinutes: Math.max(0, ...perDay.map(x => x.minutes)), acc, pad, moods, weak, skills: Object.values(skills), units, openWrong, flags, tests: perDay.flatMap(x => x.tests),
              startHours: perDay.map(x => x.startHour).filter(h => h != null), feels: perDay.map(x => x.feel).filter(Boolean) };
   }
 
@@ -172,6 +173,7 @@
     L.push(`공부한 날 ${c.activeDays}일 · 평일 코스 완주 ${c.courseDays}일 · 모두 ${c.problems}문제 · 푸는 시간 ${c.minutes}분 (하루 평균 ${c.avgMinutes}분, ${c.avgProblems}문제)`);
     L.push(`정답률 — 연산 ${c.acc.drill ?? '-'}% · 복습 ${c.acc.review ?? '-'}% · 기본 ${c.acc.basic ?? '-'}% · 응용 ${c.acc.app ?? '-'}% · 금요일 복습 ${c.acc.friday ?? '-'}% · 힌트 사용 ${c.acc.hintRate ?? 0}%`);
     if (c.moods) { const m = c.moods, f = o => o.n ? `😀${o['😀']} 😐${o['😐']} 😣${o['😣']}` : '기록 없음'; L.push(`기분 — 연산 ${f(m.drill)} · 복습 ${f(m.review)} · 미션 ${f(m.mission)}`); }
+    if (c.flags && c.flags.length) L.push(`🚩 "문제가 이상해요" ${c.flags.length}번 — ${c.flags.map(x => x.skill + (x.seen ? '(확인함)' : '')).join(', ')}`);
     if (c.pad) L.push(`연습장 — 식을 쓴 문제 ${c.pad.wrote}/${c.pad.n} (응용에서 ${c.pad.rate ?? '-'}%) · 쓴 문제 정답률 ${c.pad.okWrote ?? '-'}% · 안 쓴 문제 ${c.pad.okBlank ?? '-'}%`);
     L.push(`복습 상자(간격 1→3→7→14→30일): ${r.boxes.map((n, i) => `${i === 0 ? '새로/틀림' : i + '단계'} ${n}`).join(' · ')} · 오늘 복습할 유형 ${r.due}개`);
     L.push('');

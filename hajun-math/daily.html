@@ -64,6 +64,7 @@ h2{font-size:21px;margin:0 0 10px}h3{font-size:18px;margin:0 0 8px}
 .q{font-size:24px;font-weight:700;margin:4px 0 12px;line-height:1.5;word-break:keep-all}
 .q.arith{font-size:38px;text-align:center;font-weight:900}
 .q img{display:block;max-width:100%;margin:10px auto;border:1px solid var(--line);border-radius:12px;background:#fff}
+.flagrow{margin:6px 0 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.flagbtn{border:1.5px solid var(--line);background:#fff;color:var(--sub);border-radius:999px;padding:6px 12px;font-size:14px;font-weight:700;cursor:pointer}.flagbtn.on{border-color:#e0245e;color:#e0245e;background:#fff0f4}.flagnote{font-size:13px;color:#e0245e;font-weight:700}
 .fig{margin:8px 0 4px;padding:6px;border:1px solid var(--line);border-radius:12px;background:#fff;text-align:center}.fig svg{display:inline-block;max-width:100%;height:auto}
 .fr{display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;font-size:.72em;line-height:1.1;margin:0 3px}
 .fr span:first-child{border-bottom:3px solid currentColor;padding:0 4px}
@@ -249,7 +250,10 @@ function pickConf(conf){
   if (R.idx + 1 < R.items.length) R.idx++; else R.phase = 'sheet';
   keep(); render(); window.scrollTo(0,0);
 }
-function padKey(i){ return `d:${R.startedAt}:${i}`; }   // ✏️ 연습장 열쇠: 이 판의 몇 번 문제인지
+function padKey(i){ return `d:${R.startedAt}:${i}`; }
+/* 🚩 깃발 토글 (2026-12-09): 기록만 남기고 판은 그대로 진행 */
+function toggleFlagUI(qid, where){ const q = byId[qid]; if (!q) return; const it = R && R.items && R.items[R.idx];
+  PROGRESS.toggleFlag(S, q, where, it && it.qid === qid ? it.input : ''); save(); render(); }   // ✏️ 연습장 열쇠: 이 판의 몇 번 문제인지
 function jump(i){ if (!R || !['solve','sheet'].includes(R.phase)) return; R.phase = 'solve'; R.idx = i; R.msg = ''; keep(); render(); window.scrollTo(0,0); }
 function move(d){ if (R.idx + d < 0) return; if (R.idx + d >= R.items.length) { R.phase = 'sheet'; R.msg = ''; keep(); render(); window.scrollTo(0,0); return; } jump(R.idx + d); }
 function toSheet(){ if (!R || !['solve','sheet'].includes(R.phase)) return; R.phase = 'sheet'; R.msg = ''; keep(); render(); window.scrollTo(0,0); }
@@ -391,6 +395,7 @@ function roundView(){
   if (R.phase === 'fix') return fixView();
   const it = curItem(), unit = unitOf(it), last = R.idx + 1 === R.items.length;
   return `<div class="card"><div class="qtop"><b>${R.idx + 1}번</b> ${headOf(it)}</div>${stemOf(it)}${exampleOf(it)}
+    ${it.kind === 'bank' ? PROGRESS.flagHTML(S, qOf(it), 'review') : ''}
     ${it.kind === 'bank' ? SCRATCH.html(padKey(R.idx), qOf(it).d >= 2 ? '연습장 · 응용은 식을 먼저 써요' : '') : ''}
     <div class="ansbox"><div class="v empty" id="ansv">답을 눌러요</div>${unit ? `<span class="u">${esc(unit)}</span>` : ''}</div><div class="msg" id="msg"></div>
     ${PAD()}

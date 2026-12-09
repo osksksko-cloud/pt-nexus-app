@@ -29,6 +29,7 @@ th{color:var(--sub);font-weight:600;font-size:13px}
 .tabs button.sel{background:var(--ink);color:#fff;border-color:var(--ink)}
 .wq{border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:10px;break-inside:avoid}
 .wq.done{background:#f6fbf8}
+.fig{margin:8px 0;text-align:center}.fig svg{max-width:100%;height:auto}
 .wq .meta{font-size:13px;color:var(--sub);display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .wq .stem{font-size:17px;font-weight:600;margin:6px 0}
 .wq img{display:block;max-width:100%;max-height:260px;margin:6px 0;border:1px solid var(--line);border-radius:10px}
@@ -211,6 +212,40 @@ function wrongCard(){
     <div class="print-only"><h3>하준이 틀린 문제 (${md(today())} 출력)</h3></div>
     ${items || '<p class="muted">이 목록에는 문제가 없어요.</p>'}</div>`;
 }
+/* 🚩 아이가 "문제가 이상해요"라고 표시한 문제 (2026-12-09 아빠 승인) — 짜증을 말 대신 버튼으로 받고, 아빠가 확인해 준다 */
+const WHERE = {basic:'미션 기본', app:'미션 응용', repair:'오답 다시 도전', test:'테스트', review:'복습 판', saturday:'금요일 복습', step:'미션'};
+function flagsCard(){
+  const L = [...(S.flags || [])].reverse().filter(x => byId[x.qid]), open = L.filter(x => !x.seen).length;
+  const head = `<div class="card" id="flags"><h2>🚩 아이가 "이상해요" 표시한 문제 (${L.length}${open ? ` · 아직 확인 안 함 ${open}` : ''})</h2>
+    <p class="muted" style="margin-top:0">아이가 문제 화면에서 🚩를 누르면 여기에 모여요. 문제가 정말 이상한지 먼저 보고, 문제가 맞으면 아이에게 <b>어디서 막혔는지</b> 물어봐 주세요. 진짜 이상한 문제는 선생님(Claude)에게 알려 주시면 문제은행을 고쳐요.</p>`;
+  if (!L.length) return head + '<p class="muted" style="margin:0">아직 표시한 문제가 없어요.</p></div>';
+  const items = L.map(x => { const q = byId[x.qid], att = [...S.attempts].reverse().find(a => a.qid === x.qid) || {};
+    const verdict = att.ok === true ? '<span class="tag g">결국 맞힘</span>' : att.ok === false ? '<span class="tag r">틀림</span>' : '<span class="tag y">채점 기록 없음</span>';
+    return `<div class="wq ${x.seen ? 'done' : ''}"><div class="meta"><b>${md(x.date)}</b><span>${esc(uname(q.u))}</span><span class="tag b">${WHERE[x.where] || esc(x.where || '')}</span><span class="tag b">${q.d === 1 ? '기본' : q.d === 2 ? '응용' : '심화'}</span>${verdict}</div>
+      <div class="stem">${esc(q.stem)}</div>${q.img ? `<img src="${esc(q.img.src)}" alt="${esc(q.img.alt)}">` : ''}
+      <div class="ans"><span>아이 답: <span class="my">${att.ans ? esc(att.ans) : (x.ans ? esc(x.ans) : '빈칸')}</span></span><span>정답: <span class="ok">${ansOf(q)}</span></span></div>
+      ${q.mis ? `<div class="muted">⚠️ 자주 하는 실수: ${esc(q.mis)}</div>` : ''}
+      <details><summary>📖 풀이 보기</summary>${q.steps && q.steps.length ? `<ol>${q.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : '<p class="muted">풀이가 없어요.</p>'}${P.figHTML ? P.figHTML(q) : ''}<p class="muted">문제 번호 ${esc(q.id)}</p></details>
+      <label class="noprint"><input type="checkbox" ${x.seen ? 'checked' : ''} onchange="markFlag('${esc(x.qid)}', this.checked)"> 👪 아이와 확인했어요</label></div>`; }).join('');
+  return head + items + '</div>';
+}
+function markFlag(qid, v){ (S.flags || []).filter(x => x.qid === qid).forEach(x => { x.seen = v; x.seenDate = v ? today() : null; }); save(); }
+/* 🗣️ 이번 주 '아빠에게 설명하기' 문제 1개 (2026-12-09 아빠 승인: 주 1회 5분, 아이가 아빠에게 설명) */
+function explainCard(){
+  const from = daysAgo(6), cand = S.wrong.filter(w => byId[w.qid] && w.date >= from);
+  const rank = w => (w.repair === 'pending' ? 0 : w.repair === 'success' ? 1 : 2) * 10 + (byId[w.qid].d >= 2 ? 0 : 5);
+  cand.sort((a, b) => rank(a) - rank(b) || (a.date < b.date ? 1 : -1));
+  const w = cand[0];
+  const guide = `<p class="muted" style="margin-top:0">주 1회 5분, 아이가 틀렸던 문제 하나를 <b>아이가 아빠에게</b> 설명해요. 아빠는 듣기만 하고 세 가지만 물어요. ① 뭘 구하는 문제야? ② 어떤 식(또는 그림)으로 풀어? ③ 왜 그 식이야? 설명이 막히면 그 자리가 진짜 모르는 자리예요.</p>`;
+  if (!w) return `<div class="card"><h2>🗣️ 이번 주 설명하기 (5분)</h2>${guide}<p class="muted" style="margin:0">이번 주에 틀린 문제가 아직 없어요. 지난 주 문제나 아이가 고른 문제로 해도 좋아요.</p></div>`;
+  const q = byId[w.qid], my = w.ans != null && w.ans !== '' ? w.ans : (S.attempts.find(a => a.qid === w.qid && !a.ok) || {}).ans;
+  return `<div class="card"><h2>🗣️ 이번 주 설명하기 (5분)</h2>${guide}
+    <div class="wq"><div class="meta"><b>${md(w.date)}</b><span>${esc(uname(q.u))}</span><span class="tag b">${q.d === 1 ? '기본' : q.d === 2 ? '응용' : '심화'}</span>${wrongState(w)[1]}</div>
+      <div class="stem">${esc(q.stem)}</div>${q.img ? `<img src="${esc(q.img.src)}" alt="${esc(q.img.alt)}">` : ''}
+      <div class="ans"><span>아이 답: <span class="my">${my ? esc(my) : '빈칸'}</span></span><span>정답: <span class="ok">${ansOf(q)}</span></span></div>
+      <details><summary>📖 풀이 보기 (아이가 설명한 뒤에 확인)</summary>${q.steps && q.steps.length ? `<ol>${q.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : '<p class="muted">풀이가 없어요.</p>'}${P.figHTML ? P.figHTML(q) : ''}</details></div>
+    <p class="muted" style="margin:0">고른 순서: 아직 못 고친 유형 → 고쳤지만 응용 → 나머지. 다른 문제로 하고 싶으면 아래 ❌ 틀린 문제에서 골라도 돼요.</p></div>`;
+}
 function markSeen(qid, v){ S.wrong.filter(w => w.qid === qid).forEach(w => { w.parentSeen = v; w.parentSeenDate = v ? today() : null; }); save(); }
 
 function arithCard(){
@@ -230,7 +265,7 @@ function arithCard(){
 function render(){
   const c = P.course(S, D);
   const courseHTML = `<div class="card"><h2>🗺️ 오늘의 학습 코스 ${c.done}/${c.total}</h2><p style="margin:0">${c.steps.map(x => `${x.done ? '✅' : '⬜'} ${x.no}. ${x.icon} ${esc(x.name)}`).join(' &nbsp; ')}</p>${P.reportHTML(S, D, '오늘 아이에게 보여 준 피드백') || '<p class="muted">오늘은 아직 공부 기록이 없어요.</p>'}</div>`;
-  document.getElementById('app').innerHTML = courseHTML + weekCard() + summaryCard() + testsCard() + wrongCard() + daysCard() + unitsCard() + arithCard() +
+  document.getElementById('app').innerHTML = courseHTML + weekCard() + summaryCard() + explainCard() + flagsCard() + testsCard() + wrongCard() + daysCard() + unitsCard() + arithCard() +
     `<div class="card noprint"><h3>설정</h3><a class="btn" href="daily.html#parent">🏃 매일 학습: 학년·단원·문제 수·주간 목표</a><a class="btn" href="drill.html">⚡ 연산 훈련</a><a class="btn" href="mission.html#parent">📚 미션 단원 열기 · 기록 내보내기/가져오기</a></div>` + syncCard() + notifyCard();
 }
 // 📱 부모님 휴대폰 알림 상태 (notify.js)
