@@ -8,10 +8,14 @@
      (표에는 직접 접근 불가, 함수 hajun_push/hajun_pull/hajun_fetch 만 열려 있음).
    - 내려받은 방향(remote)은 S.sync.v 보다 새 버전일 때 한 번만 적용한다:
        settings(깊게 합침: rounds·dose·drillFocus·daily.perRound 등) · unitId(진행 중인 미션이 없을 때만) · grade · note(아빠 메시지, 시작 화면 배너)
-     적용은 시작 화면·부모님 화면을 열 때만 하고, 적용했으면 화면을 한 번 다시 불러온다(다른 화면 안에서는 올리기만). */
+     적용은 시작 화면·부모님 화면을 열 때만 하고, 적용했으면 화면을 한 번 다시 불러온다(다른 화면 안에서는 올리기만).
+   - 🎙️ 음성 설명(2026-12-09): 미션 돌아보기에서 오늘 틀린 문제 하나를 말로 설명한 녹음을 비공개 보관함(hajun-voice)의
+     <기기코드>/<파일명> 자리에 올린다(SYNC.voiceUpload). 기기코드를 아는 쪽만 올리고 들을 수 있다. 부모님 화면은 SYNC.voiceFetch 로 내려받아 듣는다.
+     아빠 컴퓨터에서 받아쓴 결과(remote.voice: {파일경로: {text, note}})는 S.voiceNotes 에 합쳐 부모님 화면에 보인다. */
 (function () {
   const STORE = 'hajun_math_mission_v1', DKEY = 'hajun_sync_device', LKEY = 'hajun_sync_last', SEENKEY = 'hajun_sync_seen';
   const API = 'https://mkhmpqubpityqflzlarf.supabase.co/rest/v1/rpc/', KEY = 'sb_publishable_kGIX88F_ZVymVjc0d18yHw_oIeJF1pe';
+  const VOICE = 'https://mkhmpqubpityqflzlarf.supabase.co/storage/v1/object/hajun-voice/';
   const ls = window.localStorage, rawSet = Storage.prototype.setItem;
   const get = k => { try { return ls.getItem(k); } catch (e) { return null; } };
   const put = (k, v) => { try { rawSet.call(ls, k, v); } catch (e) {} };
@@ -61,6 +65,8 @@
     if (R.grade) S.grade = R.grade;
     const d = r.at ? new Date(r.at) : new Date(), local = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;   // 이 기기 시간으로
     if (R.note) S.remoteNote = { text: String(R.note), from: R.from || '아빠', v: r.v, date: local };
+    if (R.voice && typeof R.voice === 'object') S.voiceNotes = Object.assign(S.voiceNotes || {}, R.voice);   // 🎙️ 받아쓴 글·메모 (파일경로별)
+    if (R.explain && typeof R.explain === 'object') { S.explain = S.explain || {}; Object.keys(R.explain).forEach(f => { S.explain[f] = Object.assign({}, S.explain[f] || {}, R.explain[f]); }); }   // 🗣️ 설명 확인 필요 유형 (유형id별 {gate, done})
     S.sync = Object.assign(S.sync || {}, { v: r.v, at: r.at, appliedAt: new Date().toISOString() });
     put(STORE, JSON.stringify(S));
     return true;
@@ -103,5 +109,12 @@
     note: () => { try { return (JSON.parse(get(STORE) || 'null') || {}).remoteNote || null; } catch (e) { return null; } },
     seenNote: () => { const n = window.SYNC.note(); if (n) put(SEENKEY, String(n.v)); const el = document.getElementById('syncNote'); if (el) el.remove(); },
     version: () => { try { return ((JSON.parse(get(STORE) || 'null') || {}).sync || {}).v || 0; } catch (e) { return 0; } },
+    // 🎙️ 녹음 올리기: 성공하면 보관함 안 경로("<기기코드>/<파일명>")를, 실패하면 null
+    voiceUpload: (blob, name) => { const d = device(); if (!d || !blob || !/^[A-Za-z0-9_.-]{1,120}$/.test(name)) return Promise.resolve(null); const path = d + '/' + name;
+      return fetch(VOICE + path, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': blob.type || 'audio/mp4', 'x-upsert': 'false' }, body: blob })
+        .then(r => r.ok ? path : null).catch(() => null); },
+    // 🎙️ 녹음 내려받기(부모님 화면에서 듣기): 재생용 임시 주소, 실패하면 null
+    voiceFetch: path => { if (!/^[A-Za-z0-9_-]{16,64}\/[A-Za-z0-9_.-]{1,120}$/.test(String(path))) return Promise.resolve(null);
+      return fetch(VOICE + path, { headers: { apikey: KEY, Authorization: 'Bearer ' + KEY } }).then(r => r.ok ? r.blob() : null).then(b => b ? URL.createObjectURL(b) : null).catch(() => null); },
   };
 })();

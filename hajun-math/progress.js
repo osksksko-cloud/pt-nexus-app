@@ -248,11 +248,20 @@
   function unitTests(S, uid) { return ((S.tests || {})[uid]) || []; }
   function testToday(S) { const t = ymd(); for (const [uid, list] of Object.entries(S.tests || {})) { const r = list.find(x => x.date === t); if (r) return Object.assign({ uid }, r); } return null; }
   // 테스트 차례인 단원: 지금 학년에서 🌳 이상인데 아직 테스트를 안 본 첫 단원 (하루 1번까지)
+  /* 🗣️ 넘어가기 전 설명 확인 (2026-12-10, 아빠 결정): 부모님이 '설명 확인 필요'로 표시한 유형(S.explain[fam].gate)은
+     아이가 아빠에게 말로 설명해 통과(S.explain[fam].done = 날짜)하기 전까지 그 단원의 마무리 테스트를 열지 않는다.
+     아이 화면에는 따로 보이지 않고, 같은 단원 미션이 그대로 이어진다. 부모님 화면 🗣️ 설명하기 카드에서 표시한다. */
+  function explainHold(S, D, uid) {
+    const E = S.explain || {}, fams = new Set((D.questions || []).filter(q => q.u === uid).map(q => q.f));
+    return [...fams].filter(f => E[f] && E[f].gate && !E[f].done);
+  }
+  function famName(D, f) { const q = (D.questions || []).find(x => x.f === f); return q ? q.skill || f : f; }
   function testDue(S, D) {
     if (S.utest && !(S.utest.sh && S.utest.sh.graded) && (S.utest.date === ymd() || !testToday(S))) return S.utest.uid;   // 푸는 중인 시험 (자정을 넘겨도 이어서)
     if (testToday(S)) return null;
     const { order } = index(D);
     return (order[dailyGrade(S)] || []).find(uid => {
+      if (explainHold(S, D, uid).length) return false;                                   // 🗣️ 설명 통과 전에는 테스트를 열지 않음
       const last = lastTest(S, uid);
       if (!last) return unitStage(S, D, uid).stage >= 3;                               // 🌳가 되었는데 아직 테스트 안 봄
       return testRank(last) < 3 && practiceDaysSince(S, uid, last.date) >= RETEST_DAYS;  // 통과 못 했으면 2일 더 연습한 뒤 재시험 (연습 중 진도가 내려가도 막히지 않게 🌳 조건 없음)
@@ -516,6 +525,6 @@
   // 해설용 격자 그림(build_mission.py fig, 2026-12-08). 정답이 드러나는 그림이라 풀이·해설 자리에만 쓴다.
   function figHTML(q) { return q && q.fig ? `<div class="fig">${q.fig}</div>` : ''; }
 
-  window.PROGRESS = { figHTML, flagOf, toggleFlag, flagHTML, RULES, STAGES, unitStage, unitOpen, recommendedUnit, ladder, wrongBox, index,
+  window.PROGRESS = { explainHold, famName, figHTML, flagOf, toggleFlag, flagHTML, RULES, STAGES, unitStage, unitOpen, recommendedUnit, ladder, wrongBox, index,
     DRILL, drillSkills, drillLevel, fluency, unitScore, dailyGrade, dailyUnit, drillLimit, drillOpen, drillRecommend, course, courseBanner, todayReport, dose, missionCounts, lessonNo, missionsToday, xpCap, xpKey, freshUnit, canNextLesson, startNextLesson, nextLessonHTML, MAX_LESSONS, rounds, weekRange, weekendTickets, reviewSource, reviewReady, SRS_DAYS, srsState, reviewQueue, reviewDue, addDays, TEST, unitTests, testToday, testDue, testVerdict, RETEST_DAYS, lastTest, testRank, unitDone, remedialUnit, fastTrack, focus, testNext, reportHTML, submitFeedback, feedbackHTML };
 })();

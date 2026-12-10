@@ -40,6 +40,12 @@ h1{font-size:24px;margin:0 0 6px}h2{font-size:20px;margin:0 0 10px}h3{font-size:
 .q img{display:block;max-width:100%;margin:10px 0;border:1px solid var(--line);border-radius:12px;background:#fff}
 .flagrow{margin:6px 0 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.flagbtn{border:1.5px solid var(--line);background:#fff;color:var(--sub);border-radius:999px;padding:6px 12px;font-size:14px;font-weight:700;cursor:pointer}.flagbtn.on{border-color:#e0245e;color:#e0245e;background:#fff0f4}.flagnote{font-size:13px;color:#e0245e;font-weight:700}
 .fig{margin:8px 0 4px;padding:6px;border:1px solid var(--line);border-radius:12px;background:#fff;text-align:center}.fig svg{display:inline-block;max-width:100%;height:auto}
+.voice{background:#f3f8ff;border:2px dashed #b9cdf2;border-radius:16px;padding:14px 16px;margin-bottom:14px}
+.voice .q{font-size:17px}.voice .tips{font-size:15px;color:#4a5670;margin:8px 0;padding-left:18px}.voice .tips li{margin:2px 0}
+.voice .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.voice .btn{margin:0}.voice .rec{background:#d44a4a;animation:pulse 1.2s infinite}.voice .time{font-size:22px;font-weight:800;min-width:60px}
+.voice audio{width:100%;margin-top:10px}.voice .ok{color:#1f9d63;font-weight:700}.voice .err{color:#d44a4a}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}
 .answer{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .answer input{font-size:22px;padding:10px 12px;border:2px solid var(--line);border-radius:12px;width:220px;max-width:70%}
 .fracin{display:flex;align-items:center;gap:18px}.fcol{display:flex;flex-direction:column;align-items:center;gap:3px}.fcol>span{font-size:12px;color:var(--sub,#6b7280)}
@@ -93,7 +99,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
 ---------------------------------------------------------------- */
 const D = window.MISSION_DATA;
 const STORE = 'hajun_math_mission_v1';
-const XP_PER = 10, XP_DAY_MAX = 50, XP_LEVEL = 100, MAX_REPAIR_TRIES = 2;
+const XP_PER = 10, XP_DAY_MAX = 50, XP_LEVEL = 100, MAX_REPAIR_TRIES = 2, REPAIR_CARRY_MAX = 4;   // 이월 오답 확인 하루 최대 유형 수 (2026-12-10)
 const STEP_NAMES = {arith:'연산 준비', concept:'개념', basic:'기본', app:'응용', repair:'오답 확인', reflect:'돌아보기', done:'완료'};
 const STEP_ORDER = ['arith','concept','basic','app','repair','reflect','done'];
 const byId = {}; const byFam = {}; const byUnit = {};
@@ -199,7 +205,9 @@ function newMission(unitId){
   const basic = spread(fc.mode === 'app' && PROGRESS.lastTest(S, unitId) ? [d1[0], d2[2] || d2[0], d1[1], d2[3] || d2[1]].filter(Boolean) : d1.slice(0, nB), cnt.basic).map(take).filter(Boolean);   // 🌿 응용 연습 중이면 기본 자리 절반을 응용으로
   const app = spread(advOpen ? [d2[0], d3[0], d2[1], d3[1]].filter(Boolean) : d2.slice(0,2), cnt.app).map(take).filter(Boolean);
   // 지난번 '혼자 풀기 확인'을 못 마친 유형은 오늘 오답 확인에 먼저 넣는다
-  const carry = S.wrong.filter(w => w.repair === 'pending').map(w => ({fam:w.f, orig:w.qid, tries:[], status:'todo', carried:true}));
+  // 2026-12-10 아빠 결정: 이월은 하루 최대 REPAIR_CARRY_MAX 유형, 오래된 것부터, 같은 유형은 한 번만. 나머지는 다음 미션으로 (쌓인 오답 확인 때문에 응용을 빈칸으로 넘기던 문제)
+  const pend = S.wrong.filter(w => w.repair === 'pending').sort((a, b) => (a.date || '').localeCompare(b.date || '')), seenF = new Set(), carry = [];
+  pend.forEach(w => { if (seenF.has(w.f) || carry.length >= REPAIR_CARRY_MAX) return; seenF.add(w.f); carry.push({fam:w.f, orig:w.qid, tries:[], status:'todo', carried:true}); });
   // 오늘 ⚡ 연산 훈련을 이미 했으면 미션의 연산 준비는 건너뜀 (오늘의 코스에서 이미 함)
   const drilled = ((S.drill && S.drill.log) || []).some(r => r.date === today());
   return {date: today(), unitId, grade: u.g, step: drilled ? 'concept' : 'arith', arithSkipped: drilled, idx:0, arith: arithFor(u.g), basic, app, advOpen,
@@ -491,11 +499,70 @@ function nextRepair(){
 /* ---- 돌아보기 & 완료 ---- */
 function reflectView(A){
   const f = A.reflect.feel;
-  return `<div class="card"><h3>🪞 오늘 공부 돌아보기</h3><p>오늘 공부는 어땠나요?</p>
+  return voiceCard(A) + `<div class="card"><h3>🪞 오늘 공부 돌아보기</h3><p>오늘 공부는 어땠나요?</p>
     <div class="feel">${['😀','🙂','😐','😣'].map(e=>`<button class="${f===e?'sel':''}" onclick="S.active.reflect.feel='${e}';save();render()">${e}</button>`).join('')}</div>
     <p style="margin-top:14px">오늘 새로 알게 된 것이나 헷갈렸던 것을 한 줄로 써 보세요.</p>
     <textarea id="refl" oninput="S.active.reflect.text=this.value;save()">${esc(A.reflect.text)}</textarea>
     <button class="btn green" onclick="completeMission()" ${f?'':'disabled'}>미션 마치기 ✓</button></div>`;
+}
+/* ---- 🎙️ 말로 설명하기 (2026-12-09, 선택): 오늘 틀린 문제 하나를 자기 말로 설명한 녹음을 아빠에게 보낸다.
+   하루 1문제·최대 90초. 공부 양·순서는 그대로, 돌아보기 위에 붙는 선택 단계. 기기 코드로 연결돼 있고 마이크를 쓸 수 있을 때만 보인다. ---- */
+const VOICE_MAX = 90;
+let VC = {st:'idle'};   // idle → rec → done → sending → sent | err
+function voiceCan(){ return !!(window.SYNC && SYNC.on() && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder); }
+function voicePick(A){
+  if (!voiceCan()) return null;
+  if ((S.voice || []).some(v => v.date === today())) return null;   // 하루 한 번
+  const wrongIds = Object.keys(A.res).filter(id => !A.res[id].ok && byId[id] && !byId[id].arith);
+  const stuck = new Set(A.repairs.filter(r => r.status === 'pending').map(r => r.fam));   // 오답 확인에서도 못 넘은 유형 먼저
+  wrongIds.sort((a, b) => (stuck.has(byId[b].f) - stuck.has(byId[a].f)) || (byId[b].d - byId[a].d));
+  let q = wrongIds.length ? byId[wrongIds[0]] : null;
+  if (!q) { const c = A.repairs.find(r => r.carried && r.status === 'pending' && byId[r.orig]); q = c ? byId[c.orig] : null; }   // 지난번부터 이어진 유형
+  return q;
+}
+function voiceCard(A){
+  const done = (S.voice || []).find(v => v.date === today());
+  if (done) return `<div class="voice"><b>🎙️ 오늘 설명 녹음을 보냈어요.</b> <span class="muted">아빠 선생님이 들어 볼 거예요 👍</span></div>`;
+  const q = voicePick(A);
+  if (!q || A.reflect.voiceSkip) return '';
+  const img = q.img ? `<img src="${esc(q.img.src)}" alt="${esc(q.img.alt)}">` : '';
+  let body = '';
+  if (VC.st === 'idle') body = `<div class="row"><button class="btn" onclick="voiceStart()">🎙️ 녹음 시작</button><button class="btn ghost" onclick="S.active.reflect.voiceSkip=true;save();render()">오늘은 건너뛰기</button></div>`;
+  else if (VC.st === 'rec') body = `<div class="row"><span class="time" id="vcT">0:00</span><button class="btn rec" onclick="voiceStop()">⏹ 다 말했어요</button><span class="muted">최대 1분 30초</span></div>`;
+  else if (VC.st === 'done') body = `<audio controls src="${VC.url}"></audio><div class="row"><button class="btn green" onclick="voiceSend()">📤 아빠에게 보내기</button><button class="btn ghost" onclick="voiceReset()">🔁 다시 녹음</button></div>`;
+  else if (VC.st === 'sending') body = `<p class="muted">보내는 중…</p>`;
+  else if (VC.st === 'err') body = `<p class="err">${esc(VC.err)}</p><div class="row"><button class="btn" onclick="voiceReset()">다시 해 보기</button><button class="btn ghost" onclick="S.active.reflect.voiceSkip=true;save();render()">오늘은 건너뛰기</button></div>`;
+  return `<div class="voice"><h3 style="margin:0 0 6px">🎙️ 이 문제, 말로 설명해 볼까요? <span class="muted" style="font-weight:400">(선택)</span></h3>
+    <div class="q">${esc(q.stem)}${img}</div>
+    <ol class="tips"><li>무엇을 구하는 문제인지</li><li>어떻게 풀었는지 (왜 그렇게 했는지)</li><li>어디서 헷갈렸는지</li></ol>
+    <p class="muted" style="margin:0">동생에게 가르쳐 주듯이 말하면 돼요. 틀려도 괜찮아요. 아빠 선생님이 듣고 쪽지를 보내 줄 거예요.</p>${body}</div>`;
+}
+function voiceStart(){
+  if (VC.st !== 'idle' && VC.st !== 'err') return;
+  navigator.mediaDevices.getUserMedia({audio: true}).then(stream => {
+    const mime = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg'].find(t => { try { return MediaRecorder.isTypeSupported(t); } catch (e) { return false; } });
+    const rec = mime ? new MediaRecorder(stream, {mimeType: mime}) : new MediaRecorder(stream), chunks = [];
+    rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    rec.onstop = () => { stream.getTracks().forEach(t => t.stop()); clearInterval(VC.timer);
+      const type = rec.mimeType || mime || 'audio/mp4', blob = new Blob(chunks, {type}), dur = Math.round((Date.now() - VC.startAt) / 1000);
+      if (!blob.size || dur < 2) { VC = {st:'err', err:'녹음이 너무 짧아요. 2초 넘게 말해 봐요.'}; render(); return; }
+      VC = {st:'done', blob, dur, type, url: URL.createObjectURL(blob)}; render(); };
+    VC = {st:'rec', rec, startAt: Date.now(), timer: setInterval(() => { const t = Math.floor((Date.now() - VC.startAt) / 1000), el = document.getElementById('vcT'); if (el) el.textContent = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); if (t >= VOICE_MAX) voiceStop(); }, 300)};
+    rec.start(1000); render();
+  }).catch(() => { VC = {st:'err', err:'마이크를 쓸 수 없어요. 아빠와 함께 마이크 허용을 눌러 주세요.'}; render(); });
+}
+function voiceStop(){ if (VC.st === 'rec' && VC.rec && VC.rec.state !== 'inactive') { clearInterval(VC.timer); try { VC.rec.stop(); } catch (e) { VC = {st:'err', err:'녹음을 끝내지 못했어요.'}; render(); } } }
+function voiceReset(){ if (VC.url) try { URL.revokeObjectURL(VC.url); } catch (e) {} VC = {st:'idle'}; render(); }
+function voiceSend(){
+  if (VC.st !== 'done') return; const A = S.active, q = voicePick(A); if (!q) { VC = {st:'idle'}; render(); return; }
+  const ext = /mp4|m4a|aac/.test(VC.type) ? 'm4a' : /ogg/.test(VC.type) ? 'ogg' : 'webm', name = `${today()}_${q.id}_${Date.now()}.${ext}`.replace(/[^A-Za-z0-9_.-]/g, '-');
+  const blob = VC.blob, dur = VC.dur, type = VC.type, url = VC.url; VC = {st:'sending'}; render();
+  SYNC.voiceUpload(blob, name).then(path => {
+    if (!path) { VC = {st:'err', err:'보내기에 실패했어요. 인터넷을 확인하고 다시 해 봐요.', blob, dur, type, url}; render(); return; }
+    S.voice = S.voice || []; S.voice.push({qid: q.id, f: q.f, u: q.u, date: today(), at: new Date().toISOString(), dur, size: blob.size, type, path, where: 'reflect'});
+    if (S.voice.length > 100) S.voice.splice(0, S.voice.length - 100);
+    VC = {st:'sent'}; save(); render();
+  });
 }
 function completeMission(){
   const A = S.active; if (!A.reflect.text.trim() && !confirm('한 줄 돌아보기를 비워 둘까요?')) return;

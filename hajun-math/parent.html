@@ -229,23 +229,61 @@ function flagsCard(){
       <label class="noprint"><input type="checkbox" ${x.seen ? 'checked' : ''} onchange="markFlag('${esc(x.qid)}', this.checked)"> 👪 아이와 확인했어요</label></div>`; }).join('');
   return head + items + '</div>';
 }
+/* 🎙️ 아이가 말로 설명한 녹음 (2026-12-09): 미션 돌아보기에서 보낸 녹음을 여기서 듣는다. 받아쓴 글·선생님 메모(S.voiceNotes)는 아빠 컴퓨터에서 내려온다. */
+function voiceCard(){
+  const L = [...(S.voice || [])].reverse().filter(x => byId[x.qid]).slice(0, 20), notes = S.voiceNotes || {}, open = L.filter(x => !x.seen).length;
+  const head = `<div class="card" id="voice"><h2>🎙️ 아이가 말로 설명한 문제 (${L.length}${open ? ` · 아직 안 들음 ${open}` : ''})</h2>
+    <p class="muted" style="margin-top:0">미션 끝 돌아보기에서 오늘 틀린 문제 하나를 아이 말로 설명한 녹음이에요(하루 1개, 선택). 들어 보고 ① 구하는 것 ② 푼 방법 ③ 헷갈린 곳 중 빠진 게 있으면 그 하나만 물어봐 주세요. 선생님(Claude)이 받아쓴 글과 메모는 아래에 붙어요.</p>`;
+  if (!L.length) return head + '<p class="muted" style="margin:0">아직 보낸 녹음이 없어요.</p></div>';
+  const items = L.map((x, i) => { const q = byId[x.qid], att = [...S.attempts].reverse().find(a => a.qid === x.qid && a.date === x.date) || {}, n = notes[x.path] || null;
+    return `<div class="wq ${x.seen ? 'done' : ''}"><div class="meta"><b>${md(x.date)}</b><span>${esc(uname(q.u))}</span><span class="tag b">${q.d === 1 ? '기본' : q.d === 2 ? '응용' : '심화'}</span><span>${Math.floor(x.dur / 60)}분 ${x.dur % 60}초</span></div>
+      <div class="stem">${esc(q.stem)}</div>${q.img ? `<img src="${esc(q.img.src)}" alt="${esc(q.img.alt)}">` : ''}
+      <div class="ans"><span>아이 답: <span class="my">${att.ans ? esc(att.ans) : '빈칸'}</span></span><span>정답: <span class="ok">${ansOf(q)}</span></span></div>
+      <div id="vp${i}" class="noprint" style="margin-top:8px"><button class="btn small" onclick="playVoice(${i}, '${esc(x.path)}')">▶ 녹음 듣기</button></div>
+      ${n ? `<div style="margin-top:8px;background:#f5f0ff;border-radius:10px;padding:8px 10px">${n.text ? `<div class="muted">🗣️ 받아쓴 글: “${esc(n.text)}”</div>` : ''}${n.note ? `<div style="margin-top:4px">📝 선생님 메모: ${esc(n.note)}</div>` : ''}</div>` : ''}
+      <details><summary>📖 풀이 보기</summary>${q.steps && q.steps.length ? `<ol>${q.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : '<p class="muted">풀이가 없어요.</p>'}${P.figHTML ? P.figHTML(q) : ''}<p class="muted">문제 번호 ${esc(q.id)}</p></details>
+      <label class="noprint"><input type="checkbox" ${x.seen ? 'checked' : ''} onchange="markVoice('${esc(x.path)}', this.checked)"> 👪 들었어요</label></div>`; }).join('');
+  return head + items + '</div>';
+}
+function playVoice(i, path){ const el = document.getElementById('vp' + i); if (!el) return; el.innerHTML = '<span class="muted">불러오는 중…</span>';
+  (window.SYNC ? SYNC.voiceFetch(path) : Promise.resolve(null)).then(url => { el.innerHTML = url ? `<audio controls autoplay src="${url}" style="width:100%"></audio>` : '<span style="color:var(--red)">녹음을 불러오지 못했어요. 인터넷과 기기 연결(☁️)을 확인해 주세요.</span>'; }); }
+function markVoice(path, v){ (S.voice || []).filter(x => x.path === path).forEach(x => { x.seen = v; x.seenDate = v ? today() : null; }); save(); }
 function markFlag(qid, v){ (S.flags || []).filter(x => x.qid === qid).forEach(x => { x.seen = v; x.seenDate = v ? today() : null; }); save(); }
 /* 🗣️ 이번 주 '아빠에게 설명하기' 문제 1개 (2026-12-09 아빠 승인: 주 1회 5분, 아이가 아빠에게 설명) */
 function explainCard(){
   const from = daysAgo(6), cand = S.wrong.filter(w => byId[w.qid] && w.date >= from);
-  const rank = w => (w.repair === 'pending' ? 0 : w.repair === 'success' ? 1 : 2) * 10 + (byId[w.qid].d >= 2 ? 0 : 5);
+  const E = S.explain || {}, gated = w => E[w.f] && E[w.f].gate && !E[w.f].done;
+  const rank = w => (gated(w) ? -100 : 0) + (w.repair === 'pending' ? 0 : w.repair === 'success' ? 1 : 2) * 10 + (byId[w.qid].d >= 2 ? 0 : 5);   // 🗣️ 설명 확인 필요 유형 먼저
   cand.sort((a, b) => rank(a) - rank(b) || (a.date < b.date ? 1 : -1));
   const w = cand[0];
   const guide = `<p class="muted" style="margin-top:0">주 1회 5분, 아이가 틀렸던 문제 하나를 <b>아이가 아빠에게</b> 설명해요. 아빠는 듣기만 하고 세 가지만 물어요. ① 뭘 구하는 문제야? ② 어떤 식(또는 그림)으로 풀어? ③ 왜 그 식이야? 설명이 막히면 그 자리가 진짜 모르는 자리예요.</p>`;
-  if (!w) return `<div class="card"><h2>🗣️ 이번 주 설명하기 (5분)</h2>${guide}<p class="muted" style="margin:0">이번 주에 틀린 문제가 아직 없어요. 지난 주 문제나 아이가 고른 문제로 해도 좋아요.</p></div>`;
+  if (!w) return `<div class="card"><h2>🗣️ 이번 주 설명하기 (5분)</h2>${guide}<p class="muted" style="margin:0">이번 주에 틀린 문제가 아직 없어요. 지난 주 문제나 아이가 고른 문제로 해도 좋아요.</p>${explainGateHTML()}</div>`;
   const q = byId[w.qid], my = w.ans != null && w.ans !== '' ? w.ans : (S.attempts.find(a => a.qid === w.qid && !a.ok) || {}).ans;
   return `<div class="card"><h2>🗣️ 이번 주 설명하기 (5분)</h2>${guide}
     <div class="wq"><div class="meta"><b>${md(w.date)}</b><span>${esc(uname(q.u))}</span><span class="tag b">${q.d === 1 ? '기본' : q.d === 2 ? '응용' : '심화'}</span>${wrongState(w)[1]}</div>
       <div class="stem">${esc(q.stem)}</div>${q.img ? `<img src="${esc(q.img.src)}" alt="${esc(q.img.alt)}">` : ''}
       <div class="ans"><span>아이 답: <span class="my">${my ? esc(my) : '빈칸'}</span></span><span>정답: <span class="ok">${ansOf(q)}</span></span></div>
       <details><summary>📖 풀이 보기 (아이가 설명한 뒤에 확인)</summary>${q.steps && q.steps.length ? `<ol>${q.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : '<p class="muted">풀이가 없어요.</p>'}${P.figHTML ? P.figHTML(q) : ''}</details></div>
-    <p class="muted" style="margin:0">고른 순서: 아직 못 고친 유형 → 고쳤지만 응용 → 나머지. 다른 문제로 하고 싶으면 아래 ❌ 틀린 문제에서 골라도 돼요.</p></div>`;
+    <p class="muted" style="margin:0">고른 순서: 설명 확인 필요 유형 → 아직 못 고친 유형 → 고쳤지만 응용 → 나머지. 다른 문제로 하고 싶으면 아래 ❌ 틀린 문제에서 골라도 돼요.</p>${explainGateHTML()}</div>`;
 }
+/* 🗣️ 넘어가기 전 설명 확인 (2026-12-10, 아빠 결정): 지금 단원에서 틀렸던 유형마다 '설명 확인 필요'와 '설명 통과'를 표시.
+   확인 필요인데 아직 통과 전인 유형이 하나라도 있으면 그 단원 마무리 테스트가 열리지 않고(progress.js explainHold) 같은 단원 미션이 이어진다. 아이 화면에는 안 보인다. */
+function explainGateHTML(){
+  const uid = P.dailyUnit(S, D), E = S.explain || {};
+  const fams = [...new Set([...S.wrong.filter(w => w.u === uid).map(w => w.f), ...Object.keys(E).filter(f => E[f].gate && f.startsWith('P' + uid + '-'))])];
+  if (!fams.length) return '';
+  const cnt = f => { const L = S.attempts.filter(a => a.f === f && a.mode !== 'repair'); return `${L.filter(a => !a.ok).length}/${L.length} 틀림`; };
+  const hold = P.explainHold(S, D, uid);
+  const rows = fams.sort((a, b) => (E[b] && E[b].gate ? 1 : 0) - (E[a] && E[a].gate ? 1 : 0) || a.localeCompare(b)).map(f => { const e = E[f] || {};
+    return `<tr><td>${esc(P.famName(D, f))}<br><span class="muted">${cnt(f)}</span></td>
+      <td><label><input type="checkbox" ${e.gate ? 'checked' : ''} onchange="setExplain('${f}','gate',this.checked)"> 확인 필요</label></td>
+      <td><label><input type="checkbox" ${e.done ? 'checked' : ''} onchange="setExplain('${f}','done',this.checked)"> 설명 통과${e.done ? ` <span class="muted">${md(e.done)}</span>` : ''}</label></td></tr>`; }).join('');
+  return `<details style="margin-top:10px" ${hold.length ? 'open' : ''}><summary>🎯 다음 단원으로 가기 전 설명 확인 (${esc(uname(uid))})${hold.length ? ` · 통과 전 ${hold.length}유형` : ''}</summary>
+    <p class="muted">"확인 필요"로 표시한 유형은 아이가 아빠에게 말로 설명해서 "설명 통과"를 받기 전까지 이 단원 마무리 테스트가 열리지 않아요. 아이 화면에는 표시되지 않고 같은 단원 미션이 그대로 이어져요.</p>
+    <table><tr><th>유형</th><th>확인 필요</th><th>설명 통과</th></tr>${rows}</table>
+    ${hold.length ? `<p class="muted" style="margin:6px 0 0">지금 통과 전: ${hold.map(f => esc(P.famName(D, f))).join(', ')}</p>` : ''}</details>`;
+}
+function setExplain(f, k, v){ S.explain = S.explain || {}; const e = S.explain[f] = S.explain[f] || {}; if (k === 'gate') e.gate = !!v; else e.done = v ? today() : null; save(); render(); }
 function markSeen(qid, v){ S.wrong.filter(w => w.qid === qid).forEach(w => { w.parentSeen = v; w.parentSeenDate = v ? today() : null; }); save(); }
 
 function arithCard(){
@@ -265,7 +303,7 @@ function arithCard(){
 function render(){
   const c = P.course(S, D);
   const courseHTML = `<div class="card"><h2>🗺️ 오늘의 학습 코스 ${c.done}/${c.total}</h2><p style="margin:0">${c.steps.map(x => `${x.done ? '✅' : '⬜'} ${x.no}. ${x.icon} ${esc(x.name)}`).join(' &nbsp; ')}</p>${P.reportHTML(S, D, '오늘 아이에게 보여 준 피드백') || '<p class="muted">오늘은 아직 공부 기록이 없어요.</p>'}</div>`;
-  document.getElementById('app').innerHTML = courseHTML + weekCard() + summaryCard() + explainCard() + flagsCard() + testsCard() + wrongCard() + daysCard() + unitsCard() + arithCard() +
+  document.getElementById('app').innerHTML = courseHTML + weekCard() + summaryCard() + explainCard() + voiceCard() + flagsCard() + testsCard() + wrongCard() + daysCard() + unitsCard() + arithCard() +
     `<div class="card noprint"><h3>설정</h3><a class="btn" href="daily.html#parent">🏃 매일 학습: 학년·단원·문제 수·주간 목표</a><a class="btn" href="drill.html">⚡ 연산 훈련</a><a class="btn" href="mission.html#parent">📚 미션 단원 열기 · 기록 내보내기/가져오기</a></div>` + syncCard() + notifyCard();
 }
 // 📱 부모님 휴대폰 알림 상태 (notify.js)
