@@ -8,12 +8,19 @@
 ---------------------------------------------------------------- */
 (function () {
   const STORE = 'hajun_math_mission_v1', TKEY = 'hajun_notify_topic', SKEY = 'hajun_notify_sent', SERVER = 'https://ntfy.sh/';
+  /* 2026-12-11 중계 경로: 기록 동기화 기기 코드(hajun_sync_device)가 있으면 Supabase 함수 hajun-notify 로 보내고, 그 함수가 ntfy 로 전달한다.
+     ntfy.sh 는 같은 공인 IP 를 쓰는 사람들끼리 하루 할당량을 나눠서(429) 아이패드에서 직접 보내면 조용히 실패할 수 있다. 채널 이름도 기기에 둘 필요가 없어진다.
+     중계가 실패하고 채널 이름이 이 기기에 있으면 예전처럼 직접 보낸다. 마지막 결과는 이 기기(hajun_notify_last)에 남겨 부모님 화면에서 확인한다. */
+  const DKEY = 'hajun_sync_device', RELAY = 'https://mkhmpqubpityqflzlarf.supabase.co/functions/v1/hajun-notify', RKEY = 'sb_publishable_kGIX88F_ZVymVjc0d18yHw_oIeJF1pe';
   const P = window.PROGRESS, D = window.MISSION_DATA;
   const ls = window.localStorage, rawSet = Storage.prototype.setItem;
   const get = k => { try { return ls.getItem(k); } catch (e) { return null; } };
   const put = (k, v) => { try { rawSet.call(ls, k, v); } catch (e) {} };
 
-  const topic = () => get(TKEY);
+  const topic = () => get(TKEY), device = () => { const d = get(DKEY); return d && /^[A-Za-z0-9_-]{16,64}$/.test(d) ? d : null; };
+  const NKEY = 'hajun_notify_last';   // 마지막 보내기 결과 (이 기기에만, 부모님 화면에서 확인)
+  function mark(via, ok, status) { put(NKEY, JSON.stringify({ at: new Date().toISOString(), via, ok, status })); }
+  function last() { try { return JSON.parse(get(NKEY)) || null; } catch (e) { return null; } }
   // 처음 설정: 주소에 ?alert=채널이름 이 있으면 이 기기에 저장하고 주소에서는 지운다 (?alert=off 는 끄기)
   const q = new URLSearchParams(location.search), qa = q.get('alert');
   if (qa != null) {
@@ -21,10 +28,16 @@
     else if (/^[A-Za-z0-9_-]{12,64}$/.test(qa)) { put(TKEY, qa); send('🔔 알림 연결 완료', '이제 하준이가 공부 단계를 마칠 때마다 이 휴대폰으로 알려 드려요.', ['white_check_mark']); }
     q.delete('alert'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
   }
-  function send(title, message, tags) {
+  function direct(title, message, tags) {
     const t = topic(); if (!t) return Promise.resolve(false);
     return fetch(SERVER, { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
-      body: JSON.stringify({ topic: t, title, message, tags: tags || [] }) }).then(r => r.ok).catch(() => false);
+      body: JSON.stringify({ topic: t, title, message, tags: tags || [] }) }).then(r => { mark('direct', r.ok, r.status); return r.ok; }).catch(() => { mark('direct', false, 0); return false; });
+  }
+  function send(title, message, tags) {
+    const d = device(); if (!d) return direct(title, message, tags);
+    return fetch(RELAY, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: RKEY }, keepalive: true,
+      body: JSON.stringify({ device: d, title, message, tags: tags || [] }) }).then(r => { mark('relay', r.ok, r.status); return r.ok; }).catch(() => { mark('relay', false, 0); return false; })
+      .then(ok => ok || direct(title, message, tags));
   }
 
   const ymd = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
@@ -91,7 +104,7 @@
 
   let busy = false, again = false, sentNow = {};
   function check() {
-    if (!topic() || !P || !D) return;
+    if (!(topic() || device()) || !P || !D) return;
     if (busy) { again = true; return; }
     let S; try { S = JSON.parse(get(STORE)); } catch (e) { return; } if (!S) return;
     let sent; try { sent = JSON.parse(get(SKEY)) || {}; } catch (e) { sent = {}; }
@@ -109,5 +122,5 @@
   setTimeout(check, 500);
   function connect(t) { t = String(t || '').trim(); if (!/^[A-Za-z0-9_-]{12,64}$/.test(t)) return Promise.resolve(false);
     put(TKEY, t); return send('🔔 알림 연결 완료', '이제 하준이가 공부 단계를 마칠 때마다 이 휴대폰으로 알려 드려요.', ['white_check_mark']).then(ok => { check(); return ok; }); }
-  window.NOTIFY = { on: () => !!topic(), connect, test: () => send('🧪 시험 알림', '하준이 수학 알림이 잘 와요!', ['bell']), check, events };
+  window.NOTIFY = { on: () => !!(topic() || device()), via: () => device() ? 'relay' : topic() ? 'direct' : null, last, connect, test: () => send('🧪 시험 알림', '하준이 수학 알림이 잘 와요!', ['bell']), check, events };
 })();
