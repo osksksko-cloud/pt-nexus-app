@@ -50,7 +50,8 @@ function sanitizeCur(c) {
     phase: c.phase === 'check' ? 'check' : 'solve', day: str(c.day, ''), t0: nn(c.t0) || Date.now(),
     ans: omap(c.ans, a => isObj(a) ? omap(a, v => str(v, undefined)) : undefined),
     sc: omap(c.sc, a => isObj(a) ? omap(a, nn) : undefined),
-    res: Array.isArray(c.res) ? c.res.filter(r => isObj(r) && typeof r.id === 'string').map(r => ({ id: r.id, g: nn(r.g) || 0, m: nn(r.m) || 0 })) : [] };
+    res: Array.isArray(c.res) ? c.res.filter(r => isObj(r) && typeof r.id === 'string').map(r => r.read === true ? { id: r.id, g: 0, m: 0, read: true } : { id: r.id, g: nn(r.g) || 0, m: nn(r.m) || 0 }) : [] };
+  if (c.v2 === true) o.v2 = true;
   if (isObj(c.exam)) { o.exam = { name: str(c.exam.name, '시험'), dur: nn(c.exam.dur) || 0, end: nn(c.exam.end) || 0 }; if (nn(c.exam.used) !== undefined) o.exam.used = c.exam.used; }
   return o;
 }
@@ -117,21 +118,34 @@ const subs = it => it.subs.filter(s => S.old || s.cu !== 'old');
 const usable = it => it.ready && subs(it).length > 0;
 const maxOf = it => subs(it).reduce((a, s) => a + s.p, 0);
 const last = id => { const l = S.log[id]; return l && l.length ? l[l.length - 1] : null; };
+// 옛 판은 답을 적지 않으면 0점이 자동으로 골라져 저장됐음 → 새 판이 쓴 기록에는 c 끝에 '+'를 붙여 구별
+const wroteSome = l => Object.values(l.a || {}).some(v => v && String(v).trim());
+const isRead = l => l.c === 'read' || !Object.keys(l.s || {}).length || (!/\+$/.test(l.c || '') && !wroteSome(l) && !Object.values(l.s || {}).some(v => v > 0));   // 읽기만 한 풀이(옛 판의 '답 없이 자동 0점' 포함)
+const dayAgo = l => dnum(dstr()) - dnum(dstr(new Date(l.t)));
+function trimLog(all) {                          // 최근 6회만 보관. 다만 점수를 매긴 마지막 풀이는 남김(읽기만 여러 번 해도 점수가 사라지지 않게). 답안 글은 최근 2회 + 그 풀이만
+  let keep = all.slice(-6);
+  if (all.length > 6 && !keep.some(x => !isRead(x))) { const sc = all.slice(0, -6).reverse().find(x => !isRead(x)); if (sc) keep = [sc].concat(keep.slice(1)); }
+  const ks = keep.reduce((k, x, i) => (isRead(x) ? k : i), -1);
+  keep.forEach((x, i) => { if (i < keep.length - 2 && i !== ks) delete x.a; });
+  return keep;
+}
+const lastS = id => { const l = S.log[id] || []; for (let i = l.length - 1; i >= 0; i--) if (!isRead(l[i])) return l[i]; return null; };   // 점수를 매긴 마지막 풀이
 function rateOf(id) {
-  const it = BY[id], l = last(id); if (!it || !l) return null;
+  const it = BY[id], l = lastS(id); if (!it || !l) return null;
   let g = 0, m = 0; subs(it).forEach(s => { if (l.s[s.k] != null) { g += l.s[s.k]; m += s.p; } });
   return m ? g / m : null;
 }
-function record(id, scores, answers, mode) {
+function record(id, scores, answers, mode, read) {      // read: 점수 없이 '읽고 익힘'
   const it = BY[id]; if (!it) return { g: 0, m: 0 };
   const L = S.log[id] = S.log[id] || [];
-  L.push({ t: Date.now(), s: scores, a: answers || {}, c: mode || '' });
-  if (L.length > 6) L.splice(0, L.length - 6);
-  L.slice(0, -2).forEach(x => { delete x.a; });            // 답안 원문은 최근 2회분만 보관
+  if (read) scores = {};
+  const prev = lastS(id), pr = prev ? (() => { let g = 0, m = 0; subs(it).forEach(s => { if (prev.s[s.k] != null) { g += prev.s[s.k]; m += s.p; } }); return m ? g / m : 1; })() : 1;
+  L.push({ t: Date.now(), s: scores, a: answers || {}, c: read ? 'read' : (mode || '') + '+' });
+  S.log[id] = trimLog(L);
   let g = 0, m = 0; subs(it).forEach(s => { if (scores[s.k] != null) { g += scores[s.k]; m += s.p; } });
-  // 간격 반복: 잘 맞히면 다음 복습을 멀리, 틀리면 내일 다시
-  const r = m ? g / m : 0, td = dnum(dstr()), o = S.sr[id] || { ivl: 0 };
-  let ivl = r >= .8 ? Math.max(3, Math.round((o.ivl || 1.2) * 2.5)) : r >= .5 ? 2 : 1;
+  // 간격 반복: 잘 맞히면 멀리, 못 맞히면 이틀 뒤부터(다시 못 맞히면 3→5→7일로 조금씩 늘림). 매일 같은 문항이 되풀이되지 않게
+  const r = m ? g / m : 0, td = dnum(dstr()), o = S.sr[id] || { ivl: 0 }, p0 = o.ivl || 0;
+  const ivl = read ? 3 : r >= .8 ? Math.max(4, Math.round(Math.max(p0, 1.6) * 2.5)) : r >= .5 ? Math.max(3, Math.round(p0 * 2)) : pr < .5 ? Math.max(3, Math.min(7, Math.round(p0 * 1.5))) : 2;   // 처음 못 맞히면 이틀 뒤, 계속 못 맞히면 3→5→7일
   S.sr[id] = { ivl: Math.min(ivl, 60), due: td + Math.min(ivl, 60) };
   const mine = S.dd[DEV] = S.dd[DEV] || {}, d = mine[dstr()] = mine[dstr()] || { n: 0, g: 0, m: 0 }; d.n++; d.g += g; d.m += m;
   save(); return { g, m };
@@ -147,7 +161,7 @@ function streak() {
 function stats() {
   const ar = {}, tp = {};
   for (const id in S.log) {
-    const it = BY[id], l = last(id); if (!it || !l) continue;
+    const it = BY[id], l = lastS(id); if (!it || !l) continue;
     subs(it).forEach(s => {
       const v = l.s[s.k]; if (v == null || s.k === '체계') return;
       const a = ar[s.ar] = ar[s.ar] || { g: 0, m: 0, n: 0 }; a.g += v; a.m += s.p; a.n++;
@@ -163,15 +177,25 @@ function weights(minYear) {
   return { w, tot };
 }
 const fresh = it => it.src !== '모의' || !!S.log[it.id];   // 창작 모의 문항은 한 번 풀기 전까지 아껴 둠
-function dueIds() { const td = dnum(dstr()); return ITEMS.filter(it => usable(it) && S.sr[it.id] && S.sr[it.id].due <= td).sort((a, b) => S.sr[a.id].due - S.sr[b.id].due).map(x => x.id); }
+function dueOf(id) {                              // 복습할 날(날짜 번호). 저장된 일정 + 같은 문항은 최소 이틀 간격 + 답 없이 0점인 풀이(=읽기만 함)는 3일 뒤
+  const sr = S.sr[id]; if (!sr) return null;
+  const l = last(id); if (!l) return sr.due;
+  return Math.max(sr.due, dnum(dstr(new Date(l.t))) + (isRead(l) ? 3 : 2));
+}
+function dueIds() { const td = dnum(dstr()); return ITEMS.filter(it => usable(it) && S.sr[it.id] && dueOf(it.id) <= td).sort((a, b) => dueOf(a.id) - dueOf(b.id)).map(x => x.id); }
 function wrongIds() { return Object.keys(S.log).filter(id => BY[id] && usable(BY[id]) && rateOf(id) != null && rateOf(id) < .6).sort((a, b) => rateOf(a) - rateOf(b)); }
 
 // 오늘의 문제 고르기: 복습 대기 절반 + 새 문항(약한 영역·최근 기출 우선)
 function pickDaily(n, exclude = []) {
   const ex = new Set(exclude), st = stats().ar;
   const pool = ITEMS.filter(it => usable(it) && it.paper !== 'E' && !ex.has(it.id) && fresh(it));
-  const out = dueIds().filter(id => !ex.has(id) && BY[id].paper !== 'E').slice(0, Math.ceil(n / 2));
-  const wt = it => { const a = st[it.area]; const r = a && a.m ? a.g / a.m : .5; let w = 1 + 2 * (1 - r); if (it.src === '기출' && it.year >= 2021) w *= 1.6; if (it.src !== '기출') w *= .9; return w; };
+  const within = (id, d) => { const l = last(id); return !!(l && dayAgo(l) <= d); };
+  const twinWithin = (it, d) => (it.origin && within(it.origin, d)) || ITEMS.some(v => v.origin === it.id && within(v.id, d));   // 최근에 푼 문항의 변형·원문항(비슷해서 되풀이 느낌)
+  const twinRecent = it => twinWithin(it, 10);
+  const out = [], seenAr = new Set();
+  for (const id of dueIds()) { if (out.length >= Math.ceil(n / 2)) break; if (ex.has(id) || BY[id].paper === 'E' || seenAr.has(BY[id].area) || twinWithin(BY[id], 3)) continue; out.push(id); seenAr.add(BY[id].area); }
+  const wt = it => { const a = st[it.area]; const r = a && a.m ? a.g / a.m : .5; let w = 1 + 2 * (1 - r); if (it.src === '기출' && it.year >= 2021) w *= 1.6; if (it.src !== '기출') w *= .9;
+    if (out.some(id => BY[id].area === it.area)) w *= .25; if (twinRecent(it)) w *= .1; return w; };
   let cand = pool.filter(it => !S.log[it.id] && !out.includes(it.id));
   while (out.length < n && cand.length) {
     let tot = cand.reduce((a, it) => a + wt(it), 0), r = Math.random() * tot, k = 0;
@@ -181,8 +205,10 @@ function pickDaily(n, exclude = []) {
     out.push(it.id);
   }
   if (out.length < n) {
-    const rest = pool.filter(it => !out.includes(it.id)).sort((a, b) => ((last(a.id) || {}).t || 0) - ((last(b.id) || {}).t || 0));
-    rest.slice(0, n - out.length).forEach(it => out.push(it.id));
+    // 새 문항이 바닥났을 때: 최근 이틀 안에 본 문항은 빼고, 복습할 날이 가까운 것부터
+    const rest = pool.filter(it => !out.includes(it.id) && !within(it.id, 2)).sort((a, b) => (dueOf(a.id) || 0) - (dueOf(b.id) || 0) || ((last(a.id) || {}).t || 0) - ((last(b.id) || {}).t || 0));
+    const more = rest.length ? rest : pool.filter(it => !out.includes(it.id)).sort((a, b) => ((last(a.id) || {}).t || 0) - ((last(b.id) || {}).t || 0));
+    more.slice(0, n - out.length).forEach(it => out.push(it.id));
   }
   return out;
 }
@@ -190,15 +216,18 @@ function ensureToday() {
   const d = dstr();
   if (!S.today || S.today.d !== d) { S.today = { d, ids: pickDaily(S.goal), done: [], at: Date.now() }; save(); }
   else if (S.today.ids.length < S.goal) { S.today.ids = S.today.ids.concat(pickDaily(S.goal - S.today.ids.length, S.today.ids)); save(); }
-  S.today.ids = S.today.ids.filter(id => BY[id] && usable(BY[id]));
-  return S.today;
+  const t = S.today, before = t.ids.length;
+  t.ids = t.ids.filter(id => BY[id] && usable(BY[id]) && (t.done.includes(id) || !(last(id) && dayAgo(last(id)) <= 1)));   // 오늘·어제 이미 본 문항(다른 기기 포함)은 빼고
+  if (t.ids.length < Math.max(S.goal, t.done.length)) t.ids = t.ids.concat(pickDaily(Math.max(S.goal, t.done.length) - t.ids.length, t.ids));
+  if (t.ids.length !== before) save();
+  return t;
 }
 
 /* ───────── ③ 문항 그리기 ───────── */
 const norm = s => String(s || '').toLowerCase().replace(/[\s.,·ㆍ‧∙•()\[\]「」『』'"‘’“”~\-–—:;!?/]/g, '');
 function kwHits(kws, text) { const t = norm(text); return (kws || []).map(k => k.split('|').some(alt => { const a = norm(alt); return a && t.includes(a); })); }
 function srcChip(it) { return it.src === '기출' ? '<span class="chip info">기출</span>' : it.src === '변형' ? '<span class="chip acc">변형</span>' : '<span class="chip ok">창작 모의</span>'; }
-function rateChip(id) { const r = rateOf(id); if (r == null) return '<span class="tiny">미풀이</span>'; const p = Math.round(r * 100); return `<span class="chip ${p >= 80 ? 'ok' : p >= 60 ? 'warn' : 'bad'} num">${p}%</span>`; }
+function rateChip(id) { const r = rateOf(id); if (r == null) return S.log[id] && S.log[id].length ? '<span class="tiny">읽음</span>' : '<span class="tiny">미풀이</span>'; const p = Math.round(r * 100); return `<span class="chip ${p >= 80 ? 'ok' : p >= 60 ? 'warn' : 'bad'} num">${p}%</span>`; }
 
 const PIX = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 function imgTag(name, wh, alt) {
@@ -232,7 +261,7 @@ function headHTML(it, showTitle) {
 }
 // 지난 풀이 이력(채점 화면): 날짜와 득점률을 오래된 것부터
 function histHTML(it) {
-  const H = (S.log[it.id] || []).map(l => { let g = 0, m = 0; subs(it).forEach(s => { if (l.s[s.k] != null) { g += l.s[s.k]; m += s.p; } }); return m ? `${dstr(new Date(l.t)).slice(5)} ${pct(g, m)}%` : ''; }).filter(Boolean);
+  const H = (S.log[it.id] || []).map(l => { if (isRead(l)) return `${dstr(new Date(l.t)).slice(5)} 읽음`; let g = 0, m = 0; subs(it).forEach(s => { if (l.s[s.k] != null) { g += l.s[s.k]; m += s.p; } }); return m ? `${dstr(new Date(l.t)).slice(5)} ${pct(g, m)}%` : ''; }).filter(Boolean);
   return H.length ? `<p class="tiny num" style="margin:-6px 0 12px">지난 풀이: ${H.map(esc).join(' → ')}</p>` : '';
 }
 const isEssay = it => it.paper === 'E';
@@ -253,7 +282,7 @@ function solveSubsHTML(it, ans) {
 }
 // 확인 단계: 예시답안·핵심어·자기채점
 function checkSubsHTML(it, ans, sc) {
-  const essay = isEssay(it), prev = last(it.id), pday = prev ? dstr(new Date(prev.t)) : '';
+  const essay = isEssay(it), prev = lastS(it.id), pday = prev ? dstr(new Date(prev.t)) : '';
   const prevBox = v => `<div class="ansbox mine" style="margin-top:6px">${esc(v == null ? '(답안 글은 최근 2회분만 보관돼요)' : v.trim() ? v : '(작성하지 않음)')}</div>`;
   const prevSub = s => !prev || prev.s[s.k] == null ? '' : `<details class="more"><summary>지난 풀이 보기 (${pday} · ${fmt(prev.s[s.k])} / ${fmt(s.p)}점)</summary>${essay ? '' : prevBox(prev.a ? prev.a[s.k] || '' : null)}</details>`;
   let h = essay ? `<div class="sub"><div class="lab">내 답안 (${(ans._ || '').length}자)</div><div class="ansbox mine">${esc(ans._ || '(작성하지 않음)')}</div>${prev ? `<details class="more"><summary>지난 답안 보기 (${pday})</summary>${prevBox(prev.a ? prev.a._ || '' : null)}</details>` : ''}</div>` : '';
@@ -277,6 +306,8 @@ function checkSubsHTML(it, ans, sc) {
       <details class="more"><summary>예시답안 고치기</summary><textarea data-edit="${esc(ek)}" style="margin-top:6px">${esc(model)}</textarea>
         <div class="row" style="margin-top:6px"><button class="btn sm sec" data-act="saveEdit" data-ek="${esc(ek)}">고친 답안 저장</button>${S.edits[ek] != null ? `<button class="btn sm sec" data-act="resetEdit" data-ek="${esc(ek)}">원래대로</button>` : ''}</div></details></div>`;
   }).join('');
+  const wrote = essay ? !!(ans._ || '').trim() : it.subs.some(s => (ans[s.k] || '').trim());
+  if (!wrote) h = `<div class="notice" style="margin-bottom:12px">답을 글로 적지 않았어요. <b>종이나 손글씨로 쓴 답</b>을 예시답안과 비교해 물음마다 점수를 고르세요.${ss && ss.exam ? '' : " 아직 공부하는 중이면 아래 <b>'읽고 넘어가기'</b>를 누르세요. (읽고 넘긴 문항은 점수에 들어가지 않고 사흘 뒤 복습에 나와요)"}</div>` + h;
   h += `<div class="sub"><div class="lab">메모 <span class="tiny">(이 문항에서 기억할 것)</span></div><textarea data-note="${it.id}" data-orig="${esc(S.notes[it.id] || '')}" placeholder="헷갈린 개념, 다시 볼 교재 쪽수 등">${esc(S.notes[it.id] || '')}</textarea></div>`;
   return h;
 }
@@ -284,7 +315,7 @@ function suggest(it, ans) {
   const sc = {}, essay = isEssay(it);
   subs(it).forEach(s => {
     const mine = essay ? (ans._ || '') : (ans[s.k] || '');
-    if (!mine.trim()) { sc[s.k] = 0; return; }
+    if (!mine.trim()) return;                                // 글로 적지 않음(종이·손글씨로 썼을 수 있음) → 직접 고르게
     if (!s.kw.length) return;                                // 핵심어가 없으면 제안하지 않음(직접 선택)
     const h = kwHits(s.kw, mine); sc[s.k] = Math.round(s.p * h.filter(Boolean).length / h.length);
   });
@@ -350,8 +381,8 @@ function vBank() {
   if (tab === 'year') {
     const papers = {}; ITEMS.filter(i => i.src === '기출').forEach(i => { const k = i.year + (i.x ? 'x' : ''); (papers[k] = papers[k] || { A: [], B: [], E: [] })[i.paper].push(i); });
     const keys = Object.keys(papers).sort((a, b) => parseInt(b) - parseInt(a) || (a.length - b.length));
-    const cell = (k, p, name) => { const L = papers[k][p]; if (!L.length) return '<span></span>'; const tried = L.filter(i => S.log[i.id]); let g = 0, m = 0; tried.forEach(i => { const l = last(i.id); subs(i).forEach(s => { if (l.s[s.k] != null) { g += l.s[s.k]; m += s.p; } }); });
-      return `<button class="pcell" data-go="paper" data-paper="${k}${p}"><strong>${name}</strong><span class="num">${L.every(i => i.ready) ? (tried.length ? `${tried.length}/${L.length} 풀이 · ${pct(g, m)}%` : `${L.length}문항`) : '분석 준비 중'}</span></button>`; };
+    const cell = (k, p, name) => { const L = papers[k][p]; if (!L.length) return '<span></span>'; const tried = L.filter(i => lastS(i.id)), readN = L.filter(i => S.log[i.id] && !lastS(i.id)).length; let g = 0, m = 0; tried.forEach(i => { const l = lastS(i.id) || { s: {} }; subs(i).forEach(s => { if (l.s[s.k] != null) { g += l.s[s.k]; m += s.p; } }); });
+      return `<button class="pcell" data-go="paper" data-paper="${k}${p}"><strong>${name}</strong><span class="num">${L.every(i => i.ready) ? (tried.length ? `${tried.length}/${L.length} 풀이 · ${pct(g, m)}%${readN ? ` · 읽음 ${readN}` : ''}` : readN ? `${L.length}문항 · 읽음 ${readN}` : `${L.length}문항`) : '분석 준비 중'}</span></button>`; };
     body = `<div class="years">${keys.map(k => `<div class="yrow"><b class="num">${parseInt(k)}${k.endsWith('x') ? '<span class="tiny" style="margin-left:4px">추가</span>' : ''}</b>${cell(k, 'A', '교육과정 A')}${cell(k, 'B', '교육과정 B')}${cell(k, 'E', '교직논술')}</div>`).join('')}</div>
       <p class="tiny" style="margin-top:12px">2021학년도부터 2019 개정 누리과정이 적용되었습니다. 2018~2020학년도의 '구 교육과정' 물음은 기본적으로 채점에서 빠집니다.</p>`;
   } else if (tab === 'area') {
@@ -434,7 +465,7 @@ function vReview() {
   const sec = (title, desc, ids, btn) => `<div class="card"><div class="row"><div><div class="eyebrow">${title}</div><p class="muted small">${desc}</p></div><span class="sp"></span>${ids.length ? `<button class="btn sm" data-act="startList" data-ids="${ids.slice(0, 8).join(',')}" data-title="${title}" data-mode="review">${btn} (${Math.min(8, ids.length)})</button>` : ''}</div>
     ${ids.length ? `<div style="margin-top:8px">${ids.slice(0, 30).map(id => qrow(BY[id])).join('')}</div>${ids.length > 30 ? `<p class="tiny">외 ${ids.length - 30}문항</p>` : ''}` : '<div class="empty" style="padding:16px">해당 문항이 없어요.</div>'}</div>`;
   return `<div class="stack"><h1 style="font-size:22px">복습</h1>
-    ${sec('복습 대기', '잘 맞힌 문항은 며칠 뒤에, 틀린 문항은 다음 날 다시 나옵니다.', due, '복습 시작')}
+    ${sec('복습 대기', '잘 맞힌 문항은 며칠 뒤에, 못 맞힌 문항은 이틀 뒤에(계속 못 맞히면 3·5·7일 간격으로), 읽고 넘긴 문항은 사흘 뒤에 다시 나옵니다.', due, '복습 시작')}
     ${sec('오답 노트', '마지막 풀이의 득점률이 60% 미만인 문항입니다.', wrong, '다시 풀기')}
     ${sec('북마크', '★ 표시한 문항입니다.', marks, '풀기')}
     ${sec('최근 푼 문항', '방금 푼 문항의 예시답안을 다시 확인할 수 있어요.', recent, '다시 풀기')}</div>`;
@@ -487,9 +518,14 @@ const hasProgress = c => !!(c && (c.exam || (c.res && c.res.length) || Object.va
 function startSession(mode, ids, title, extra) {
   ids = ids.filter(id => BY[id] && usable(BY[id]));
   if (!ids.length) { toast('풀 수 있는 문항이 없어요.'); return; }
-  const begin = () => { clearTimeout(deb); ss = Object.assign({ mode, ids, title, i: 0, phase: 'solve', ans: {}, sc: {}, res: [], t0: Date.now(), day: dstr() }, extra || {}); persist(); go('solve'); };
+  const begin = () => { clearTimeout(deb); ss = Object.assign({ mode, ids, title, i: 0, phase: 'solve', ans: {}, sc: {}, res: [], t0: Date.now(), day: dstr(), v2: true }, extra || {}); persist(); go('solve'); };
   if (hasProgress(S.cur)) modal(`<h3>진행 중인 학습이 있어요</h3><p class="muted">'${esc(S.cur.title)}'을(를) 하던 중입니다. 새로 시작하면 아직 채점하지 않은 답안은 사라집니다. (이미 저장한 점수는 그대로 남아요)</p>`, begin, '새로 시작');
   else begin();
+}
+function upgradeSS(x) {                         // 옛 판에서 시작한 진행 중 학습: 글로 쓴 답이 없는 문항의 미리 골라진 0점을 지움
+  if (!x || x.v2) return x;
+  for (const id of Object.keys(x.sc || {})) if (!Object.values((x.ans || {})[id] || {}).some(v => v && String(v).trim())) delete x.sc[id];
+  x.v2 = true; return x;
 }
 function persist() { S.cur = ss ? JSON.parse(JSON.stringify(ss)) : null; save(); }
 function startExam(name, ids, minutes) {
@@ -511,7 +547,7 @@ function vSolve() {
   let foot;
   if (running) foot = `<button class="btn sec" data-act="prev" style="flex:1" ${ss.i ? '' : 'disabled'}>이전</button><button class="btn ${ss.i === N - 1 ? '' : ''}" data-act="${ss.i === N - 1 ? 'submitExam' : 'next'}" style="flex:2">${ss.i === N - 1 ? '제출하고 채점' : '다음 문항'}</button>`;
   else if (ss.phase === 'solve') foot = `<button class="btn sec" data-act="skip" style="flex:1">건너뛰기</button><button class="btn" data-act="check" style="flex:2">답안 확인</button>`;
-  else foot = `<button class="btn" data-act="saveNext" style="flex:1">${ss.i === N - 1 ? '점수 저장하고 결과 보기' : '점수 저장하고 다음'}</button>`;
+  else foot = `${exam ? '' : `<button class="btn sec" data-act="readNext" style="flex:1" title="점수 없이 예시답안만 읽고 넘어가요. 사흘 뒤 복습에 다시 나와요.">읽고 넘어가기</button>`}<button class="btn" data-act="saveNext" style="flex:${exam ? 1 : 2}">${ss.i === N - 1 ? '점수 저장하고 결과 보기' : '점수 저장하고 다음'}</button>`;
   return top + body + `<div class="foot">${foot}</div>`;
 }
 function afterSolve() {
@@ -536,9 +572,12 @@ function collect() {
   });
 }
 function submitExam() { collect(); ss.phase = 'check'; ss.i = 0; ss.exam.used = Math.min(ss.exam.dur, Math.round((Date.now() - (ss.exam.end - ss.exam.dur * 1000)) / 1000)); persist(); go('solve'); }
-function finishItem(skip) {
+function finishItem(skip, read) {
   const it = BY[ss.ids[ss.i]];
-  if (!skip) {
+  if (read) {
+    record(it.id, {}, ss.ans[it.id], ss.mode, true); ss.res.push({ id: it.id, g: 0, m: 0, read: true });
+    if (ss.mode === 'daily' && S.today && S.today.d === dstr() && S.today.ids.includes(it.id) && !S.today.done.includes(it.id)) S.today.done.push(it.id);
+  } else if (!skip) {
     const sc = ss.sc[it.id] || {}, need = subs(it).filter(s => sc[s.k] == null);
     if (need.length) { toast(`${need.map(s => s.k + (s.k === '체계' ? '' : ')')).join(', ')} 점수를 골라 주세요.`); const el = $(`.score[data-k="${need[0].k}"]`); if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
     const r = record(it.id, sc, ss.ans[it.id], ss.mode); ss.res.push({ id: it.id, g: r.g, m: r.m });
@@ -549,8 +588,8 @@ function finishItem(skip) {
 }
 function finishSession() {
   const res = ss.res; let g = 0, m = 0; const ar = {};
-  res.forEach(r => { g += r.g; m += r.m; const it = BY[r.id], sc = ss.sc[r.id] || {}; subs(it).forEach(s => { if (sc[s.k] == null) return; const a = ar[s.ar] = ar[s.ar] || [0, 0]; a[0] += sc[s.k]; a[1] += s.p; }); });
-  const sum = { title: ss.title, mode: ss.mode, g, m, ar, n: res.length, total: ss.ids.length, ids: res.map(r => r.id), exam: !!ss.exam };
+  res.forEach(r => { g += r.g; m += r.m; if (r.read) return; const it = BY[r.id], sc = ss.sc[r.id] || {}; subs(it).forEach(s => { if (sc[s.k] == null) return; const a = ar[s.ar] = ar[s.ar] || [0, 0]; a[0] += sc[s.k]; a[1] += s.p; }); });
+  const sum = { title: ss.title, mode: ss.mode, g, m, ar, n: res.filter(r => !r.read).length, rd: res.filter(r => r.read).length, total: ss.ids.length, ids: res.map(r => r.id), exam: !!ss.exam };
   if (ss.exam && res.length) { S.exams.push({ t: Date.now(), name: ss.exam.name, g, m, dur: ss.exam.used || 0, ar }); if (S.exams.length > 200) S.exams.shift(); }
   ss = null; S.cur = null; save(); go('done', sum);
 }
@@ -558,9 +597,9 @@ function vDone() {
   const p = V.p; if (!p || p.m == null) return vHome();
   const t = p.mode === 'daily' ? ensureToday() : null, left = t ? t.ids.filter(id => !t.done.includes(id)).length : 0;
   return `<div class="stack" style="max-width:720px;margin:0 auto"><div class="card" style="text-align:center"><div class="eyebrow">${esc(p.title)} · 결과</div>
-    <div class="big num" style="margin:10px 0">${fmt(p.g)}<span class="muted" style="font-size:20px"> / ${fmt(p.m)}점</span></div>
-    <span class="chip ${pct(p.g, p.m) >= 80 ? 'ok' : pct(p.g, p.m) >= 60 ? 'warn' : 'bad'} num">${pct(p.g, p.m)}%</span>
-    <p class="muted small" style="margin-top:10px">${p.n}문항 채점${p.total > p.n ? ` (${p.total - p.n}문항 건너뜀)` : ''}${p.mode === 'daily' ? (left > 0 ? ` · 오늘 목표까지 ${left}문항 남았어요` : ' · 오늘 목표 달성! 연속 ' + streak() + '일') : ''}</p></div>
+    ${p.m ? `<div class="big num" style="margin:10px 0">${fmt(p.g)}<span class="muted" style="font-size:20px"> / ${fmt(p.m)}점</span></div>
+    <span class="chip ${pct(p.g, p.m) >= 80 ? 'ok' : pct(p.g, p.m) >= 60 ? 'warn' : 'bad'} num">${pct(p.g, p.m)}%</span>` : `<div class="big num" style="margin:10px 0">${p.rd || 0}<span class="muted" style="font-size:20px"> 문항 읽음</span></div>`}
+    <p class="muted small" style="margin-top:10px">${p.n}문항 채점${p.rd ? ` · ${p.rd}문항 읽고 넘김` : ''}${p.total > p.n + (p.rd || 0) ? ` (${p.total - p.n - (p.rd || 0)}문항 건너뜀)` : ''}${p.mode === 'daily' ? (left > 0 ? ` · 오늘 목표까지 ${left}문항 남았어요` : ' · 오늘 목표 달성! 연속 ' + streak() + '일') : ''}</p></div>
     ${Object.keys(p.ar).length ? `<div class="card"><div class="eyebrow">영역별</div>${Object.keys(p.ar).sort((a, b) => p.ar[a][0] / p.ar[a][1] - p.ar[b][0] / p.ar[b][1]).map(c => `<div class="row" style="margin-top:8px"><span class="small" style="min-width:120px">${esc(aName(c))}</span><div class="bar ${p.ar[c][0] / p.ar[c][1] >= .8 ? 'ok' : ''}" style="flex:1"><i style="width:${pct(p.ar[c][0], p.ar[c][1])}%"></i></div><span class="tiny num" style="min-width:64px;text-align:right">${fmt(p.ar[c][0])} / ${fmt(p.ar[c][1])}</span></div>`).join('')}</div>` : ''}
     <div class="card">${p.ids.map(id => qrow(BY[id])).join('') || '<div class="empty">채점한 문항이 없어요.</div>'}</div>
     <div class="row"><button class="btn sec" data-go="stats" style="flex:1">분석 보기</button><button class="btn" data-go="home" style="flex:1">처음으로</button></div></div>`;
@@ -609,8 +648,7 @@ function mergeState(L, R) {
   for (const id of Object.keys(R.log)) {                                  // 풀이 기록: 시도를 모두 모아 최근 6개
     const seen = new Set((M.log[id] || []).map(x => x.t));
     const all = (M.log[id] || []).concat(R.log[id].filter(x => !seen.has(x.t)).map(clone)).sort((a, b) => a.t - b.t);
-    const keep = all.slice(-6); keep.slice(0, -2).forEach(x => { delete x.a; });
-    M.log[id] = keep;
+    M.log[id] = trimLog(all);
   }
   for (const id of Object.keys(R.sr)) {                                  // 복습 일정: 더 최근에 푼 쪽(같으면 복습일이 늦은 쪽)
     const a = lastT(L, id), b = lastT(R, id);
@@ -1294,9 +1332,9 @@ const ACT = {
   offLater() { offSet('yuim.offhint', '0'); render(); toast('설정 → 인터넷 없이 쓰기에서 언제든 받을 수 있어요.'); },
   offClear() { modal('<h3>내려받은 문제 그림을 지울까요?</h3><p class="muted">이 기기의 저장 공간이 비워지고, 인터넷이 있을 때만 그림이 보입니다. 학습 기록은 그대로예요.</p>', () => { off.on = false; off.ready = false; off.n = 0; offSet('yuim.off', null); caches.delete(OFF_DATA).catch(() => {}).then(() => { render(); offCheck(); toast('저장분을 지웠어요.'); }); }, '지우기'); },
   daily() {
-    if (S.cur && S.cur.mode === 'daily' && S.cur.day === dstr()) { ss = S.cur; go('solve'); return; }
+    if (S.cur && S.cur.mode === 'daily' && S.cur.day === dstr()) { ss = upgradeSS(S.cur); go('solve'); return; }
     const t = ensureToday(); let ids = t.ids.filter(id => !t.done.includes(id)); if (!ids.length) { const more = pickDaily(S.goal, t.ids); t.ids = t.ids.concat(more); save(); ids = more; } startSession('daily', ids, '오늘의 문제'); },
-  resume() { ss = S.cur; if (ss) go('solve'); },
+  resume() { ss = upgradeSS(S.cur); if (ss) go('solve'); },
   dropCur() { modal('<h3>진행 중인 학습을 버릴까요?</h3><p class="muted">적어 둔 답안은 사라집니다. 이미 저장한 점수는 남습니다.</p>', () => { S.cur = null; ss = null; save(); render(); }, '버리기'); },
   open(el) { startSession('practice', [el.dataset.id], BY[el.dataset.id].label); },
   startList(el) { startSession(el.dataset.mode || 'practice', el.dataset.ids.split(',').filter(Boolean), el.dataset.title || '연습'); },
@@ -1315,6 +1353,7 @@ const ACT = {
   check() { collect(); ss.phase = 'check'; persist(); go('solve'); },
   skip() { collect(); finishItem(true); },
   saveNext() { collect(); save(); finishItem(false); },
+  readNext() { collect(); save(); finishItem(false, true); },
   score(el) { const it = BY[ss.ids[ss.i]]; (ss.sc[it.id] = ss.sc[it.id] || {})[el.dataset.k] = +el.dataset.v; $$('button', el.parentNode).forEach(b => b.classList.toggle('on', b === el)); },
   saveEdit(el) { const ek = el.dataset.ek, t = $(`textarea[data-edit="${CSS.escape(ek)}"]`); if (!t) return; S.edits[ek] = t.value; S.editsT[ek] = tnow(S.editsT[ek]); save(); collect(); render(); toast('고친 답안을 저장했어요.'); },
   resetEdit(el) { delete S.edits[el.dataset.ek]; S.editsT[el.dataset.ek] = tnow(S.editsT[el.dataset.ek]); save(); collect(); render(); },
@@ -1435,5 +1474,5 @@ if (SY) {
   setInterval(() => { if (document.visibilityState === 'visible' && !syncState.busy) syncView(); }, 5 * 60 * 1000);
   window.addEventListener('online', () => { if (!syncState.busy) syncView(); });      // 인터넷이 다시 연결되면 바로 기록을 합침
 }
-window.__yuim = { merge: mergeState, shared, sanitize, stable, fnv, state: () => S, dev: DEV, pad: { cache: pid => padCache.get(pid), q: () => padQ.slice() } };   // 점검용(동작에는 영향 없음)
+window.__yuim = { merge: mergeState, shared, sanitize, stable, fnv, state: () => S, dev: DEV, sim: { today: ensureToday, record, due: dueIds, rate: rateOf }, pad: { cache: pid => padCache.get(pid), q: () => padQ.slice() } };   // 점검용(동작에는 영향 없음)
 })();
