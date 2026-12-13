@@ -190,7 +190,7 @@ function pickDaily(n, exclude = []) {
   const ex = new Set(exclude), st = stats().ar;
   const pool = ITEMS.filter(it => usable(it) && it.paper !== 'E' && !ex.has(it.id) && fresh(it));
   const within = (id, d) => { const l = last(id); return !!(l && dayAgo(l) <= d); };
-  const twinWithin = (it, d) => (it.origin && within(it.origin, d)) || ITEMS.some(v => v.origin === it.id && within(v.id, d));   // 최근에 푼 문항의 변형·원문항(비슷해서 되풀이 느낌)
+  const twinWithin = (it, d) => (it.origin && (within(it.origin, d) || ITEMS.some(v => v.origin === it.origin && v.id !== it.id && within(v.id, d)))) || ITEMS.some(v => v.origin === it.id && within(v.id, d));   // 최근에 푼 문항의 변형·원문항(비슷해서 되풀이 느낌)
   const twinRecent = it => twinWithin(it, 10);
   const out = [], seenAr = new Set();
   for (const id of dueIds()) { if (out.length >= Math.ceil(n / 2)) break; if (ex.has(id) || BY[id].paper === 'E' || seenAr.has(BY[id].area) || twinWithin(BY[id], 3)) continue; out.push(id); seenAr.add(BY[id].area); }
@@ -391,7 +391,7 @@ function vBank() {
       return `<button class="qrow" data-go="area" data-area="${c}"><span class="qt">${esc(AR[c].s)}<span class="tiny" style="display:block;font-weight:400">${esc(AR[c].n.replace(/^[^(]*/, '').replace(/[()]/g, ''))}</span></span><span class="tiny num">${L.length}문항</span><span class="qs">${a && a.m ? `<span class="chip ${a.g / a.m >= .8 ? 'ok' : a.g / a.m >= .6 ? 'warn' : 'bad'} num">${pct(a.g, a.m)}%</span>` : ''}</span></button>`; }).join('')}</div>`;
   } else if (tab === 'new') {
     // 창작 모의고사(회차별 묶음) + 변형 문항(원문항 학년도별 접기)
-    const VL = ITEMS.filter(i => i.src === '변형' && usable(i)), ML = ITEMS.filter(i => i.src === '모의' && usable(i));
+    const VL = ITEMS.filter(i => i.src === '변형' && usable(i)), ML = ITEMS.filter(i => i.src === '모의' && usable(i)), EL = ML.filter(i => i.paper === 'E');
     const yrs = [...new Set(VL.map(i => i.year))].sort((a, b) => b - a);
     const mockCards = (DB.mocks || []).map(m => {
       const L = (m.A || []).concat(m.B || []).map(id => BY[id]).filter(i => i && usable(i)); if (!L.length) return '';
@@ -399,6 +399,7 @@ function vBank() {
     }).join('');
     body = (VL.length || ML.length) ? `<div class="notice">기출 문항의 개념을 바탕으로 상황과 묻는 방향을 바꿔 새로 쓴 <b>변형 문항</b>과, 최근 출제 경향을 반영해 새로 쓴 <b>창작 모의고사</b>입니다. 모두 AI가 쓴 문항이므로 예시답안을 교재와 대조하며 활용하세요.</div>
       ${mockCards}
+      ${EL.length ? `<div class="card"><div class="row" style="margin-bottom:6px"><b>교직논술 연습</b><span class="tiny num">${EL.length}문항</span><span class="sp"></span><button class="btn sm" data-go="exam">시간 재고 풀기</button></div>${EL.map(qrow).join('')}</div>` : ''}
       ${VL.length ? `<div class="card"><div class="row" style="margin-bottom:6px"><b>변형 문항</b><span class="tiny num">${VL.length}문항</span><span class="sp"></span><button class="btn sm" data-act="startList" data-ids="${shuffle(VL.map(i => i.id)).slice(0, 5).join(',')}" data-title="변형 문항 무작위 5">무작위 5문항</button></div>
         ${yrs.map((y, k) => { const L = VL.filter(i => i.year === y); return `<details class="more" ${k === 0 ? 'open' : ''}><summary>${y}학년도 기출 변형 (${L.length}문항)</summary>${L.map(qrow).join('')}</details>`; }).join('')}</div>` : ''}`
       : '<div class="card empty">변형·창작 문항을 준비하는 중입니다.</div>';
@@ -417,7 +418,8 @@ function searchHTML(q) {
 // 목록에 보이는 짧은 문항 번호: 기출 '27-A1', 변형 '변형 27-A1', 창작 모의 '모의1-A3'
 function qcode(i) {
   if (i.src === '기출') return i.id.replace(/(\d{4})(x?)([ABE])(\d?)/, (m, y, x, p, n) => `${y.slice(2)}${x ? '추' : ''}-${p}${n}`);
-  if (i.src === '변형') return '변형 ' + String(i.origin || '').replace(/^\d\d(\d\d)x?([AB])(\d)$/, '$1-$2$3');
+  if (i.src === '변형') return '변형' + ({ b: '②', c: '③' }[i.id.slice(-1)] || '') + ' ' + String(i.origin || '').replace(/^\d\d(\d\d)x?([AB])(\d)$/, '$1-$2$3');
+  if (/^ME\d+$/.test(i.id)) return '논술연습 ' + i.id.slice(2);
   return i.id.replace(/^M(\d+)([AB])(\d+)$/, '모의$1-$2$3');
 }
 function qrow(i) { return `<button class="qrow" data-act="open" data-id="${i.id}"><span class="qn">${esc(qcode(i))}</span><span class="qt">${esc(S.hideT && !S.log[i.id] ? i.label + ' (풀기 전 주제 가림)' : (i.title || i.label))}${hasPad(i.id) ? ' <span class="tiny" title="연습장·메모 있음">✎</span>' : ''}</span>${S.hideT && !S.log[i.id] ? '' : `<span class="chip">${esc(aName(i.area))}</span>`}<span class="qs">${rateChip(i.id)}</span></button>`; }
@@ -455,6 +457,8 @@ function vExam() {
     </div>
     <div class="card"><div class="eyebrow">창작 모의고사</div>${DB.mocks && DB.mocks.length ? `<p class="muted small" style="margin-top:6px">최근 출제 경향을 반영해 새로 쓴 실전형 세트입니다. 처음 볼 때 실전처럼 풀 수 있도록, 응시하기 전에는 '오늘의 문제'와 무작위 조합에 나오지 않아요.</p>` + DB.mocks.map(m => { const btn = p => { if (!(m[p] || []).length) return ''; const e = lastExam(`${m.name} · 교육과정 ${p}`); return `<button class="btn sm ${e ? 'sec' : ''}" data-act="examMock" data-id="${esc(m.id)}" data-p="${p}">${p} (70분)${e ? ` · 지난 점수 ${fmt(e.g)}/${fmt(e.m)}` : ''}</button>`; };
       return `<div class="row" style="margin-top:10px"><b>${esc(m.name)}</b><span class="sp"></span>${btn('A')}${btn('B')}</div>`; }).join('') : '<p class="muted small" style="margin-top:6px">새로 쓴 실전형 모의고사 세트를 준비하는 중입니다.</p>'}</div>
+    ${(() => { const E = ITEMS.filter(i => i.src === '모의' && i.paper === 'E' && usable(i)); if (!E.length) return '';
+      return `<div class="card"><div class="eyebrow">교직논술 연습</div><p class="muted small" style="margin-top:6px">기출 논술과 다른 주제로 새로 쓴 교직논술 연습입니다(20점 · 60분). 답안 구성 예시와 논제별 예시답안으로 스스로 채점합니다.</p>${E.map(i => { const e = lastExam(i.label); return `<div class="row" style="margin-top:10px"><span class="small"><b>${esc(qcode(i))}</b> ${esc(i.title)}</span><span class="sp"></span><button class="btn sm ${e ? 'sec' : ''}" data-act="examEssay" data-id="${i.id}">60분${e ? ` · 지난 점수 ${fmt(e.g)}/${fmt(e.m)}` : ''}</button></div>`; }).join('')}</div>`; })()}
     <div class="card"><div class="eyebrow">응시 기록</div>${hist.length ? `<div class="scroll-x"><table class="t"><tr><th>날짜</th><th>시험</th><th class="r">점수</th><th class="r">득점률</th><th class="r">걸린 시간</th></tr>${hist.map(e => `<tr><td class="num">${esc(dstr(new Date(e.t)))}</td><td>${esc(e.name)}</td><td class="r num"><b>${fmt(e.g)}</b> / ${fmt(e.m)}</td><td class="r num">${pct(e.g, e.m)}%</td><td class="r num">${Math.round((e.dur || 0) / 60)}분</td></tr>`).join('')}</table></div>` : '<p class="muted small" style="margin-top:6px">아직 응시 기록이 없어요.</p>'}</div></div>`;
 }
 
@@ -1347,6 +1351,7 @@ const ACT = {
     for (const it of pool) { if (out.length >= n) break; if (!out.includes(it.id)) out.push(it.id); }
     startExam(`무작위 조합 ${n}문항`, out, n >= 8 ? 70 : 35);
   },
+  examEssay(el) { const it = BY[el.dataset.id]; if (it) startExam(it.label, [it.id], 60); },
   examMock(el) { const m = (DB.mocks || []).find(x => x.id === el.dataset.id); if (!m) return; startExam(`${m.name} · 교육과정 ${el.dataset.p}`, m[el.dataset.p] || [], 70); },
   zoom(el) { const L = $('#layer'); L.innerHTML = `<div class="zoom"><img src="${el.getAttribute('src')}" alt="${esc(el.alt)}"></div>`; L.onclick = () => { L.innerHTML = ''; L.onclick = null; }; },
   mark(el) { const id = el.dataset.id; if (S.marks[id]) delete S.marks[id]; else S.marks[id] = 1; S.marksT[id] = tnow(S.marksT[id]); save(); el.classList.toggle('on', !!S.marks[id]); el.textContent = S.marks[id] ? '★' : '☆'; },
