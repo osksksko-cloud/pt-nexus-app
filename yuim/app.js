@@ -314,7 +314,10 @@ function checkSubsHTML(it, ans, sc) {
         <div class="row" style="margin-top:6px"><button class="btn sm sec" data-act="saveEdit" data-ek="${esc(ek)}">고친 답안 저장</button>${S.edits[ek] != null ? `<button class="btn sm sec" data-act="resetEdit" data-ek="${esc(ek)}">원래대로</button>` : ''}</div></details></div>`;
   }).join('');
   const wrote = essay ? !!(ans._ || '').trim() : it.subs.some(s => (ans[s.k] || '').trim());
-  if (!wrote) h = `<div class="notice" style="margin-bottom:12px">답을 글로 적지 않았어요. <b>종이나 손글씨로 쓴 답</b>을 예시답안과 비교해 물음마다 점수를 고르세요.${ss && ss.exam ? '' : " 아직 공부하는 중이면 아래 <b>'읽고 넘어가기'</b>를 누르세요. (읽고 넘긴 문항은 점수에 들어가지 않고 나흘 뒤 복습에 나와요. 다시 읽을수록 간격이 길어져요)"}</div>` + h;
+  if (!wrote) h = `<div class="notice" style="margin-bottom:12px">답을 글로 적지 않았어요. <b>종이나 손글씨로 쓴 답</b>을 예시답안과 비교해 물음마다 점수를 고르거나, 맨 아래 <b>○ / △ / ✕</b>로 한 번에 채점하세요.${ss && ss.exam ? '' : " 아직 공부하는 중이면 아래 <b>'읽고 넘어가기'</b>를 누르세요. (읽고 넘긴 문항은 점수에 들어가지 않고 나흘 뒤 복습에 나와요. 다시 읽을수록 간격이 길어져요)"}</div>` + h;
+  if (subs(it).length) h += `<div class="sub quick"><div class="lab">한 번에 채점 <span class="tiny">(손글씨·종이로 쓴 답을 예시답안과 비교해 문항 전체를 한 번에)</span></div>
+    <div class="row"><button class="btn sec" data-act="quick" data-v="1" style="flex:1">○ 다 맞았어요</button><button class="btn sec" data-act="quick" data-v="0.5" style="flex:1">△ 반쯤 맞았어요</button><button class="btn sec" data-act="quick" data-v="0" style="flex:1">✕ 몰랐어요</button></div>
+    <p class="tiny" style="margin-top:6px">○는 만점, △는 물음마다 절반, ✕는 0점으로 저장하고 다음으로 넘어가요. ○로 맞힌 문항은 나흘 → 열흘 → 25일 뒤처럼 점점 늦게, ✕는 이틀 뒤에 다시 나와요.</p></div>`;
   h += `<div class="sub"><div class="lab">메모 <span class="tiny">(이 문항에서 기억할 것)</span></div><textarea data-note="${it.id}" data-orig="${esc(S.notes[it.id] || '')}" placeholder="헷갈린 개념, 다시 볼 교재 쪽수 등">${esc(S.notes[it.id] || '')}</textarea></div>`;
   return h;
 }
@@ -1365,6 +1368,11 @@ const ACT = {
   check() { collect(); ss.phase = 'check'; persist(); go('solve'); },
   skip() { collect(); finishItem(true); },
   saveNext() { collect(); save(); finishItem(false); },
+  quick(el) {                                     // ○/△/✕ 한 번에 채점: 물음마다 만점·절반·0점
+    const it = BY[ss.ids[ss.i]], v = +el.dataset.v; if (!it || !(v >= 0 && v <= 1)) return;
+    const sc = ss.sc[it.id] = {}; subs(it).forEach(s => { sc[s.k] = v === 1 ? s.p : v === 0 ? 0 : s.p / 2; });
+    collect(); save(); finishItem(false);
+  },
   readNext() { collect(); save(); finishItem(false, true); },
   score(el) { const it = BY[ss.ids[ss.i]]; (ss.sc[it.id] = ss.sc[it.id] || {})[el.dataset.k] = +el.dataset.v; $$('button', el.parentNode).forEach(b => b.classList.toggle('on', b === el)); },
   saveEdit(el) { const ek = el.dataset.ek, t = $(`textarea[data-edit="${CSS.escape(ek)}"]`); if (!t) return; S.edits[ek] = t.value; S.editsT[ek] = tnow(S.editsT[ek]); save(); collect(); render(); toast('고친 답안을 저장했어요.'); },
