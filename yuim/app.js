@@ -145,7 +145,7 @@ function record(id, scores, answers, mode, read) {      // read: 점수 없이 '
   let g = 0, m = 0; subs(it).forEach(s => { if (scores[s.k] != null) { g += scores[s.k]; m += s.p; } });
   // 간격 반복: 잘 맞히면 멀리, 못 맞히면 이틀 뒤부터(다시 못 맞히면 3→5→7일로 조금씩 늘림). 매일 같은 문항이 되풀이되지 않게
   const r = m ? g / m : 0, td = dnum(dstr()), o = S.sr[id] || { ivl: 0 }, p0 = o.ivl || 0;
-  const ivl = read ? 3 : r >= .8 ? Math.max(4, Math.round(Math.max(p0, 1.6) * 2.5)) : r >= .5 ? Math.max(3, Math.round(p0 * 2)) : pr < .5 ? Math.max(3, Math.min(7, Math.round(p0 * 1.5))) : 2;   // 처음 못 맞히면 이틀 뒤, 계속 못 맞히면 3→5→7일
+  const ivl = read ? Math.max(4, Math.round(Math.max(p0, 1.6) * 2.5)) : r >= .8 ? Math.max(4, Math.round(Math.max(p0, 1.6) * 2.5)) : r >= .5 ? Math.max(3, Math.round(p0 * 2)) : pr < .5 ? Math.max(3, Math.min(7, Math.round(p0 * 1.5))) : 2;   // 처음 못 맞히면 이틀 뒤, 계속 못 맞히면 3→5→7일
   S.sr[id] = { ivl: Math.min(ivl, 60), due: td + Math.min(ivl, 60) };
   const mine = S.dd[DEV] = S.dd[DEV] || {}, d = mine[dstr()] = mine[dstr()] || { n: 0, g: 0, m: 0 }; d.n++; d.g += g; d.m += m;
   save(); return { g, m };
@@ -191,9 +191,16 @@ function pickDaily(n, exclude = []) {
   const pool = ITEMS.filter(it => usable(it) && it.paper !== 'E' && !ex.has(it.id) && fresh(it));
   const within = (id, d) => { const l = last(id); return !!(l && dayAgo(l) <= d); };
   const twinWithin = (it, d) => (it.origin && (within(it.origin, d) || ITEMS.some(v => v.origin === it.origin && v.id !== it.id && within(v.id, d)))) || ITEMS.some(v => v.origin === it.id && within(v.id, d));   // 최근에 푼 문항의 변형·원문항(비슷해서 되풀이 느낌)
-  const twinRecent = it => twinWithin(it, 10);
+  const twinRecent = it => twinWithin(it, 14);
   const out = [], seenAr = new Set();
-  for (const id of dueIds()) { if (out.length >= Math.ceil(n / 2)) break; if (ex.has(id) || BY[id].paper === 'E' || seenAr.has(BY[id].area) || twinWithin(BY[id], 3)) continue; out.push(id); seenAr.add(BY[id].area); }
+  // 복습은 많아야 절반, 그중 '읽고 넘긴(점수 없는)' 문항의 복습은 4분의 1까지 — 손글씨로 풀고 읽고 넘기는 사람에게 매일 같은 문항이 절반씩 되풀이되지 않게
+  const rCap = Math.max(1, Math.round(n / 4)); let nr = 0;
+  for (const id of dueIds()) {
+    if (out.length >= Math.ceil(n / 2)) break;
+    if (ex.has(id) || BY[id].paper === 'E' || seenAr.has(BY[id].area) || twinWithin(BY[id], 3)) continue;
+    const lz = last(id), rd = !lz || isRead(lz); if (rd && nr >= rCap) continue;
+    out.push(id); seenAr.add(BY[id].area); if (rd) nr++;
+  }
   const wt = it => { const a = st[it.area]; const r = a && a.m ? a.g / a.m : .5; let w = 1 + 2 * (1 - r); if (it.src === '기출' && it.year >= 2021) w *= 1.6; if (it.src !== '기출') w *= .9;
     if (out.some(id => BY[id].area === it.area)) w *= .25; if (twinRecent(it)) w *= .1; return w; };
   let cand = pool.filter(it => !S.log[it.id] && !out.includes(it.id));
@@ -307,7 +314,7 @@ function checkSubsHTML(it, ans, sc) {
         <div class="row" style="margin-top:6px"><button class="btn sm sec" data-act="saveEdit" data-ek="${esc(ek)}">고친 답안 저장</button>${S.edits[ek] != null ? `<button class="btn sm sec" data-act="resetEdit" data-ek="${esc(ek)}">원래대로</button>` : ''}</div></details></div>`;
   }).join('');
   const wrote = essay ? !!(ans._ || '').trim() : it.subs.some(s => (ans[s.k] || '').trim());
-  if (!wrote) h = `<div class="notice" style="margin-bottom:12px">답을 글로 적지 않았어요. <b>종이나 손글씨로 쓴 답</b>을 예시답안과 비교해 물음마다 점수를 고르세요.${ss && ss.exam ? '' : " 아직 공부하는 중이면 아래 <b>'읽고 넘어가기'</b>를 누르세요. (읽고 넘긴 문항은 점수에 들어가지 않고 사흘 뒤 복습에 나와요)"}</div>` + h;
+  if (!wrote) h = `<div class="notice" style="margin-bottom:12px">답을 글로 적지 않았어요. <b>종이나 손글씨로 쓴 답</b>을 예시답안과 비교해 물음마다 점수를 고르세요.${ss && ss.exam ? '' : " 아직 공부하는 중이면 아래 <b>'읽고 넘어가기'</b>를 누르세요. (읽고 넘긴 문항은 점수에 들어가지 않고 나흘 뒤 복습에 나와요. 다시 읽을수록 간격이 길어져요)"}</div>` + h;
   h += `<div class="sub"><div class="lab">메모 <span class="tiny">(이 문항에서 기억할 것)</span></div><textarea data-note="${it.id}" data-orig="${esc(S.notes[it.id] || '')}" placeholder="헷갈린 개념, 다시 볼 교재 쪽수 등">${esc(S.notes[it.id] || '')}</textarea></div>`;
   return h;
 }
@@ -469,7 +476,7 @@ function vReview() {
   const sec = (title, desc, ids, btn) => `<div class="card"><div class="row"><div><div class="eyebrow">${title}</div><p class="muted small">${desc}</p></div><span class="sp"></span>${ids.length ? `<button class="btn sm" data-act="startList" data-ids="${ids.slice(0, 8).join(',')}" data-title="${title}" data-mode="review">${btn} (${Math.min(8, ids.length)})</button>` : ''}</div>
     ${ids.length ? `<div style="margin-top:8px">${ids.slice(0, 30).map(id => qrow(BY[id])).join('')}</div>${ids.length > 30 ? `<p class="tiny">외 ${ids.length - 30}문항</p>` : ''}` : '<div class="empty" style="padding:16px">해당 문항이 없어요.</div>'}</div>`;
   return `<div class="stack"><h1 style="font-size:22px">복습</h1>
-    ${sec('복습 대기', '잘 맞힌 문항은 며칠 뒤에, 못 맞힌 문항은 이틀 뒤에(계속 못 맞히면 3·5·7일 간격으로), 읽고 넘긴 문항은 사흘 뒤에 다시 나옵니다.', due, '복습 시작')}
+    ${sec('복습 대기', '잘 맞힌 문항은 며칠 뒤에, 못 맞힌 문항은 이틀 뒤에(계속 못 맞히면 3·5·7일 간격으로), 읽고 넘긴 문항은 나흘 뒤 → 열흘 뒤 → 25일 뒤처럼 점점 길게 다시 나옵니다.', due, '복습 시작')}
     ${sec('오답 노트', '마지막 풀이의 득점률이 60% 미만인 문항입니다.', wrong, '다시 풀기')}
     ${sec('북마크', '★ 표시한 문항입니다.', marks, '풀기')}
     ${sec('최근 푼 문항', '방금 푼 문항의 예시답안을 다시 확인할 수 있어요.', recent, '다시 풀기')}</div>`;
@@ -551,7 +558,7 @@ function vSolve() {
   let foot;
   if (running) foot = `<button class="btn sec" data-act="prev" style="flex:1" ${ss.i ? '' : 'disabled'}>이전</button><button class="btn ${ss.i === N - 1 ? '' : ''}" data-act="${ss.i === N - 1 ? 'submitExam' : 'next'}" style="flex:2">${ss.i === N - 1 ? '제출하고 채점' : '다음 문항'}</button>`;
   else if (ss.phase === 'solve') foot = `<button class="btn sec" data-act="skip" style="flex:1">건너뛰기</button><button class="btn" data-act="check" style="flex:2">답안 확인</button>`;
-  else foot = `${exam ? '' : `<button class="btn sec" data-act="readNext" style="flex:1" title="점수 없이 예시답안만 읽고 넘어가요. 사흘 뒤 복습에 다시 나와요.">읽고 넘어가기</button>`}<button class="btn" data-act="saveNext" style="flex:${exam ? 1 : 2}">${ss.i === N - 1 ? '점수 저장하고 결과 보기' : '점수 저장하고 다음'}</button>`;
+  else foot = `${exam ? '' : `<button class="btn sec" data-act="readNext" style="flex:1" title="점수 없이 예시답안만 읽고 넘어가요. 나흘 뒤 복습에 다시 나오고, 다시 읽을수록 간격이 길어져요.">읽고 넘어가기</button>`}<button class="btn" data-act="saveNext" style="flex:${exam ? 1 : 2}">${ss.i === N - 1 ? '점수 저장하고 결과 보기' : '점수 저장하고 다음'}</button>`;
   return top + body + `<div class="foot">${foot}</div>`;
 }
 function afterSolve() {
