@@ -57,8 +57,11 @@
   function applyRemote(r) {
     if (!r || !r.remote || !r.v) return false;
     let S; try { S = JSON.parse(get(STORE) || 'null'); } catch (e) { S = null; }
+    const R = r.remote;
+    // 🧳 기기 옮기기(2026-12-16): remote.restore 에 전체 기록이 있고 이 기기에 아직 푼 문제가 없으면 통째로 들여온다 (기록이 있는 기기는 무시)
+    if (R.restore && typeof R.restore === 'object' && !(S && Array.isArray(S.attempts) && S.attempts.length)) { S = Object.assign({}, R.restore); delete S.remoteNote; }
     if (!S) return false;
-    const R = r.remote, done = (S.sync && S.sync.v) || 0, needMerge = !!(R.merge && ((S.sync && S.sync.mergedV) || 0) < r.v);   // 합치기는 예전 sync.js 가 버전만 올렸어도 따로 챙긴다
+    const done = (S.sync && S.sync.v) || 0, needMerge = !!(R.merge && ((S.sync && S.sync.mergedV) || 0) < r.v);   // 합치기는 예전 sync.js 가 버전만 올렸어도 따로 챙긴다
     if (r.v <= done && !needMerge) return false;
     S.settings = S.settings || {};
     if (needMerge) { mergeRecords(S, R.merge); S.sync = Object.assign(S.sync || {}, { mergedV: r.v }); }   // 다른 저장소(사파리↔홈 화면)에 남아 있던 기록 합치기 (2026-11-30)
@@ -111,7 +114,11 @@
   window.SYNC = {
     on: () => !!device(),
     device: () => { const d = device(); return d ? d.slice(0, 6) + '…' + d.slice(-3) : ''; },
-    connect: code => { code = String(code || '').trim(); if (!/^[A-Za-z0-9_-]{16,64}$/.test(code)) return Promise.resolve(false); put(DKEY, code); return push(true).then(ok => { if (!ok) { try { ls.removeItem(DKEY); } catch (e) {} } return ok; }); },
+    connect: code => { code = String(code || '').trim(); if (!/^[A-Za-z0-9_-]{16,64}$/.test(code)) return Promise.resolve(false); put(DKEY, code);
+      let S; try { S = JSON.parse(get(STORE) || 'null'); } catch (e) { S = null; }
+      if (!(S && Array.isArray(S.attempts) && S.attempts.length))   // 새 기기(푼 문제 없음): 올리지 말고 먼저 내려받는다 (restore 가 있으면 기록이 들어옴)
+        return rpc('hajun_pull', { p_device: code }).then(r => { if (!r) { try { ls.removeItem(DKEY); } catch (e) {} return false; } if (applyRemote(r)) location.reload(); return true; });
+      return push(true).then(ok => { if (!ok) { try { ls.removeItem(DKEY); } catch (e) {} } return ok; }); },
     disconnect: () => { try { ls.removeItem(DKEY); } catch (e) {} },
     push: () => push(true), status,
     note: () => { try { return (JSON.parse(get(STORE) || 'null') || {}).remoteNote || null; } catch (e) { return null; } },
