@@ -19,6 +19,7 @@
 
   const topic = () => get(TKEY), device = () => { const d = get(DKEY); return d && /^[A-Za-z0-9_-]{16,64}$/.test(d) ? d : null; };
   const NKEY = 'hajun_notify_last';   // 마지막 보내기 결과 (이 기기에만, 부모님 화면에서 확인)
+  const WKEY = 'hajun_notify_wait', WAIT = 10 * 60 * 1000;   // 2026-12-15: 보내기가 실패하면 10분 쉬었다 다시 (저장할 때마다 밀린 알림을 전부 다시 보내 할당량만 축내는 일 방지)
   function mark(via, ok, status) { put(NKEY, JSON.stringify({ at: new Date().toISOString(), via, ok, status })); }
   function last() { try { return JSON.parse(get(NKEY)) || null; } catch (e) { return null; } }
   // 처음 설정: 주소에 ?alert=채널이름 이 있으면 이 기기에 저장하고 주소에서는 지운다 (?alert=off 는 끄기)
@@ -106,14 +107,15 @@
   function check() {
     if (!(topic() || device()) || !P || !D) return;
     if (busy) { again = true; return; }
+    if (Number(get(WKEY) || 0) > Date.now()) return;   // 조금 전에 실패했으면 쉬는 중
     let S; try { S = JSON.parse(get(STORE)); } catch (e) { return; } if (!S) return;
     let sent; try { sent = JSON.parse(get(SKEY)) || {}; } catch (e) { sent = {}; }
     const t = ymd(); Object.keys(sent).forEach(x => { if (x.slice(0, 10) < t) delete sent[x]; });   // 지난 날짜 기록은 정리
     sentNow = sent; let todo; try { todo = events(S).filter(e => !sent[e.key]); } catch (e) { return; }
     if (!todo.length) return;
-    busy = true;
-    todo.reduce((p, e) => p.then(() => send(e.title, e.msg, e.tags).then(ok => { if (ok) { sent[e.key] = 1; (e.marks || []).forEach(m => { sent[m] = 1; }); put(SKEY, JSON.stringify(sent)); } })), Promise.resolve())
-      .finally(() => { busy = false; if (again) { again = false; check(); } });
+    busy = true; let fail = false;
+    todo.reduce((p, e) => p.then(() => send(e.title, e.msg, e.tags).then(ok => { if (ok) { sent[e.key] = 1; (e.marks || []).forEach(m => { sent[m] = 1; }); put(SKEY, JSON.stringify(sent)); } else fail = true; })), Promise.resolve())
+      .finally(() => { busy = false; if (fail) { put(WKEY, String(Date.now() + WAIT)); setTimeout(check, WAIT + 1000); } if (again) { again = false; check(); } });
   }
 
   // 각 화면의 save()가 기록을 저장할 때마다 확인 (화면 코드는 고치지 않음)
