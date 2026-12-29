@@ -325,6 +325,7 @@ const PLACEMENT = [
 </script>
 <script src="path.js"></script>
 <script src="passages.js"></script>
+<script src="january27.js"></script>
 <script>
 'use strict';
 (() => {
@@ -382,6 +383,7 @@ function home(){
  <div class="chiprow" style="margin-bottom:20px"><span class="chip gold">📖 1권 주요 장면 12개</span><span class="chip gold">⚡ ${levelName(state.level)}</span><span class="chip gold">🔊 듣고 읽기</span></div>
  <div class="hero-actions">${button(`${next.icon} ${complete===12?'다시 떠나는 모험':`다음 모험: ${esc(next.title)}`}`,'open-'+next.id,'gold')}${button('먼저 난이도 확인하기','go-placement','white')}</div>
  </section>
+ <january-lesson style="display:block;margin:18px 0"></january-lesson>
  ${renderGoalSummary()}
  <section class="panel rain"><div class="metricgrid"><div class="metric"><strong>${complete}<span style="font-size:14px">/12</span></strong><span>완료한 장면</span></div><div class="metric"><strong>${state.xp}</strong><span>획득한 별 XP</span></div><div class="metric"><strong>${due}</strong><span>오늘 다시 볼 단어</span></div></div>
  <div class="section-head section"><h2>🏰 모험 지도</h2><span class="fine">앞 장면의 미션을 완료하면 다음 장면이 열려요</span></div>

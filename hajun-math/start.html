@@ -59,6 +59,8 @@ h2{font-size:19px;margin:0 0 10px}
 <main id="app"><div class="card">불러오는 중…</div></main>
 <script src="mission_data.js"></script>
 <script src="progress.js"></script>
+<script src="grading.js"></script>
+<script src="january27.js"></script>
 <script src="reward.js"></script>
 <script src="notify.js"></script>
 <script src="sync.js"></script>
@@ -124,6 +126,7 @@ function render(){
     <div class="muted">다음 레벨까지 ${prog} / 100 XP · 오늘 미션 ${dayXP()} / ${P.xpCap(S)} XP${S.xpAwards[today()+'|drill']?' · ⚡ +10':''}</div></div></div>
     <p class="muted" style="margin:10px 0 0">레벨은 꾸준히 공부한 기록이에요. 실력은 아래 단원 지도의 🌱🌿🌳⭐로 봐요.</p></div>
 
+  <january-lesson id="january" style="display:block"></january-lesson>
   ${courseCard()}
   ${window.RW ? RW.albumHTML(S) : ''}
 
