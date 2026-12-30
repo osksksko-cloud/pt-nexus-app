@@ -1,10 +1,10 @@
 {
-  "revision": "2026-12-29.1",
+  "revision": "2026-12-30.1",
   "deployedAt": "2026-12-30",
   "total": 8455,
-  "held": 1830,
-  "htmlSha256": "ba87e31734ec3f478cfa9dc74a54d0df99c1ac5952bdb8e76a015b46151d6e70",
-  "dataSha256": "751ebb532a57a79215f7c9584a8a14c30d4960f5186a7162e453fb00616af7a8",
+  "held": 1851,
+  "htmlSha256": "8e60ae531be0971d9045e9a287bc5c0c12ea1d0dd952752b3388e14399f42c88",
+  "dataSha256": "0b2c1e415c2c840c7c384c1927f531b3b3284b73b10919d3dd46794ff293b689",
   "assets": [
     {
       "file": "images/Q0059_상지_더마톰.png",
@@ -1297,5 +1297,5 @@
       "bytes": 669234
     }
   ],
-  "available": 6625
+  "available": 6604
 }
